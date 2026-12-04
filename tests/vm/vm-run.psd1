@@ -94,6 +94,22 @@
                                   @{ Regex = '^LIVE builder-turns: save .+: success True'; Min = 1; In = 'out\live-bridge-builder-turns.log' })
                       Forbid = @(@{ Regex = '\bFAIL\b'; In = 'out\live-bridge-builder-turns.log' }) }
         }
+        # ExpectedMinutes, StallSeconds and the PhaseLimit values below are targets, not measured: every record line prints its wait in ms and census-parity run 2 sizes them from the run.
+        'support-parity' = @{
+            Kind = 'proof'; WorldBuild = $true; NoPlans = $true; ExpectedMinutes = 10; StallSeconds = 600
+            GameArgs = '-lattice-live support-parity -lattice-client-data {data} -lattice-out {out}'
+            Phases = [ordered]@{ bepinex = 'Chainloader startup complete'; mods = 'Loaded Entrypoints'; live = 'LIVECHECK plugin loaded'
+                                 started = 'LIVECHECK starting Lattice\.Game\.Live mode support-parity'
+                                 menu = 'LIVE support-parity: main menu up'; world = 'LIVE support-parity: new world .* running'; landed = 'LIVE support-parity: landed'
+                                 floor = 'LIVE support-parity: floor \d+ frames'; probed = 'LIVE support-parity: probed \d+ agree'; finished = 'LIVE done$' }
+            PhaseLimit = @{ started = 300; menu = 600; world = 300; landed = 240; floor = 180; probed = 1500 }
+            DoneGlob = '{out}\done.txt'; NoteRegex = '(LIVE|LIVECHECK) .*\bFAIL\b[^\r\n]*'
+            PreLaunch = 'tests\vm\hooks\prelaunch.ps1'; OnPoll = 'tests\vm\hooks\onpoll.ps1'; Judge = 'tests\vm\hooks\judge.ps1'
+            Pass = @{ Require = @(@{ Regex = '^LIVE done$'; Min = 1; In = 'out\live-bridge-support-parity.log' }
+                                  @{ Regex = '^LIVE support-parity: record '; Min = 1; In = 'out\live-bridge-support-parity.log' }
+                                  @{ Regex = '^LIVE support-parity: probed \d+ agree \d+ disagree \d+ skipped \d+'; Min = 1; In = 'out\live-bridge-support-parity.log' })
+                      Forbid = @(@{ Regex = '\bFAIL\b'; In = 'out\live-bridge-support-parity.log' }) }
+        }
         'bigbase-load' = @{
             Kind = 'proof'; World = 'lattice-gen-big-held'; ExpectedMinutes = 8; StallSeconds = 600; NoPlans = $true
             Params = @{ held = '5000'; bigbase = '' }
