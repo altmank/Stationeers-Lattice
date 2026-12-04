@@ -8,6 +8,7 @@ Lattice's in-game checks run in a VM rig through the shared VM-run kit. This fol
 - `judge.tests.ps1`, `prelaunch.tests.ps1`, `vm-run.tests.ps1`, `publish-bigbase.tests.ps1` and `fixtures\`: script tests.
   `build.ps1` runs them (not with `-Perf`) under PowerShell 7, the shell RigVM runs the hooks in. They touch no game.
   The scriptblocks the hooks send into the VM guest run there under Windows PowerShell 5.1, so they keep 5.1 syntax.
+  On non-Windows, `publish-bigbase.tests.ps1`, `publish-builder-turns.tests.ps1` and `vm-run.tests.ps1` print a SKIP line and pass (backslash paths).
 - `publish-bigbase.ps1`: files a finished `bigbase-build` run in the worlds library (`STATIONEERS_WORLDS` or `-LibraryRoot`).
 - `publish-builder-turns.ps1`: the same for a finished `builder-turns` run (its README and world.txt keys differ).
 - The plugin that starts a mode lives in `tests\Lattice.LiveChecks`; it is test-only and never shipped.

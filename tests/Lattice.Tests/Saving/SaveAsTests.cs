@@ -180,7 +180,7 @@ public sealed class SaveAsTests : IDisposable
         Assert.False(Directory.Exists(Lattice("B")) && Directory.GetFiles(Lattice("B"), "*.lplan", SearchOption.AllDirectories).Length > 0);
     }
 
-    [Fact]
+    [WindowsFact]
     public void A_move_that_fails_after_the_stale_folder_was_renamed_aside_puts_it_back()
     {
         var fresh = new PlanSaving(new WorldFolder(SaveFiles.NewWorldFolder(Path.Combine(_data, "saves"), Guid.NewGuid())));
@@ -202,7 +202,7 @@ public sealed class SaveAsTests : IDisposable
         Assert.Empty(Directory.GetDirectories(Path.Combine(_data, "lattice"), "_replaced-*"));
     }
 
-    [Fact]
+    [WindowsFact]
     public void A_new_world_whose_first_move_failed_moves_at_the_next_save_and_leaves_no_new_world_folder()
     {
         var fresh = new PlanSaving(new WorldFolder(SaveFiles.NewWorldFolder(Path.Combine(_data, "saves"), Guid.NewGuid())));

@@ -2,6 +2,7 @@
 # Tests for publish-builder-turns.ps1 against a temp run folder and a temp worlds library. Touches no game or VM.
 # Run: pwsh -NoProfile -File publish-builder-turns.tests.ps1   Exit 0 when every case holds, 1 otherwise.
 $ErrorActionPreference = 'Stop'
+if (-not $IsWindows) { Write-Host 'SKIP publish-builder-turns.tests.ps1: needs Windows (it builds backslash paths the script reads)'; exit 0 }
 $script = "$PSScriptRoot\publish-builder-turns.ps1"
 $root = Join-Path ([IO.Path]::GetTempPath()) "publish-builder-turns-test-$PID"
 $savedWorlds = $env:STATIONEERS_WORLDS

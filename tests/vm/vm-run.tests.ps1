@@ -2,6 +2,7 @@
 # Static checks of vm-run.psd1 (the file the shared VM-run kit reads). Touches no game, VM or build.
 # Run: pwsh -NoProfile -File vm-run.tests.ps1   Exit 0 when every check holds, 1 otherwise.
 $ErrorActionPreference = 'Stop'
+if (-not $IsWindows) { Write-Host 'SKIP vm-run.tests.ps1: needs Windows (it builds backslash paths the script reads)'; exit 0 }
 $repo = (Resolve-Path "$PSScriptRoot\..\..").Path
 $file = "$PSScriptRoot\vm-run.psd1"
 $raw = [IO.File]::ReadAllText($file)
