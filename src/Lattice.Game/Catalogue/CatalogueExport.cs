@@ -14,10 +14,10 @@ namespace Lattice.Game.Catalogue;
 internal static class GameCatalogue
 {
     /// <summary>A catalogue over the prefabs the game holds now; pieces are read as they are asked for.</summary>
-    public static PrefabCatalogue Read() => new(new GamePrefabSource());
+    public static PrefabCatalogue Read(LogSink log) => new(new GamePrefabSource(log));
 
     /// <summary>A catalogue over the prefabs the game holds now, its pieces read from <paramref name="reads"/> where they are there already.</summary>
-    public static PrefabCatalogue Read(PrefabReads reads) => new(reads.Over(new GamePrefabSource()));
+    public static PrefabCatalogue Read(PrefabReads reads, LogSink log) => new(reads.Over(new GamePrefabSource(log)));
 }
 
 /// <summary>What an export wrote: the file, what the read found, and how long reading every prefab took.</summary>
@@ -30,11 +30,16 @@ internal sealed record ExportResult(string Path, ReadReport Report, TimeSpan Loa
 /// </summary>
 internal static class CatalogueExport
 {
-    /// <summary>Reads every structure prefab now and writes the data file; a file that cannot be written is a reason.</summary>
-    public static Result<ExportResult, Reason> Write(string path)
+    /// <summary>
+    /// Reads every structure prefab now and writes the data file; a file that cannot be written is a reason. What the
+    /// read warns of is not logged: the export run logs it (<see cref="RunIfAsked"/>).
+    /// </summary>
+    public static Result<ExportResult, Reason> Write(string path) => ReadAndWrite(path, LogSink.Silent);
+
+    private static Result<ExportResult, Reason> ReadAndWrite(string path, LogSink log)
     {
         var watch = Stopwatch.StartNew();
-        var catalogue = GameCatalogue.Read();
+        var catalogue = GameCatalogue.Read(log);
         var report = catalogue.ReadAll();
         watch.Stop();
         try
@@ -84,7 +89,7 @@ internal static class CatalogueExport
 
     private static void Run(string path, LogSink log)
     {
-        var result = Write(path);
+        var result = ReadAndWrite(path, log);
         if (result.TryGet(out var ok))
             log.Info($"Catalogue written to {ok.Path}: {ok.Report.Read} pieces, {ok.Report.Refused.Count} refused, " +
                      $"{ok.Report.WithoutKit.Count} without a kit, read in {(long)ok.LoadTime.TotalMilliseconds} ms.");

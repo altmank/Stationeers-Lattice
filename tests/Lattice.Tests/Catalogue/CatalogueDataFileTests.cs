@@ -100,6 +100,95 @@ public sealed class CatalogueDataFileTests
         Assert.Contains("kit ItemKitModWall kind=single name=Kit%20(Mod%20Wall)%20%231%2C%20grey options=StructureModWall", text.ToString());
     }
 
+    private const string StairsType = "Assets.Scripts.Objects.Structures.Stairs";
+
+    private static (PrefabCatalogue Catalogue, string Text) WrittenStairs()
+    {
+        var free = Piece("StructureModStairs", grid: 2.0, types: new[] { Type(StairsType, declares: true) }) with { Frame = FrameNeed.None };
+        var well = Piece("StructureModStairwell", grid: 2.0, types: new[] { Type(StairsType, declares: true) }) with
+        {
+            Frame = FrameNeed.UnderAny(ValueList.From(new[] { new CellOffset(0, 0, 0), new CellOffset(0, 0, 1) })),
+        };
+        var catalogue = new PrefabCatalogue(new CountingSource(new[] { Kit("ItemKitModStairs", free, well) }, new[] { free, well }));
+        var text = new StringWriter();
+        CatalogueDataFile.Write(catalogue, catalogue.ReadAll(), TimeSpan.Zero, text);
+        return (catalogue, text.ToString());
+    }
+
+    [Fact]
+    public void A_stairs_that_asks_no_frame_and_a_stairwells_frame_cells_survive_the_file()
+    {
+        var (catalogue, text) = WrittenStairs();
+
+        var read = Ok(CatalogueFile.Read(new StringReader(text), "stairs.lcat"));
+
+        Assert.Contains(" frame=none", text);
+        Assert.Contains("  frame-cell 0 0 1\n", text.Replace("\r\n", "\n"));
+        foreach (var piece in read.Pieces)
+            Assert.Equal(Ok(catalogue.Piece(piece.Facts.Key)), piece.Facts);
+        Assert.Equal(FrameNeed.None, read.Named("StructureModStairs").Frame);
+        Assert.True(read.Named("StructureModStairs").SupportGroup.IsNone);
+        Assert.Equal(Option.Some(SupportGroups.FrameBelow), read.Named("StructureModStairwell").SupportGroup);
+    }
+
+    [Fact]
+    public void A_piece_line_without_a_frame_need_reads_as_a_frame_under_its_own_cell()
+    {
+        const string old = """
+            lattice-catalogue 3
+            piece StructureStairs4x2 kit=ItemKitStairs option=0 grid=large support=lattice.support.frame-below
+              step material=ItemKitStairs*1 exit=ItemWrench air=no
+            """;
+
+        var piece = Ok(CatalogueFile.Read(new StringReader(old), "old.lcat")).Named("StructureStairs4x2");
+
+        Assert.Equal(FrameNeed.OwnCell, piece.Frame);
+        Assert.Equal(Option.Some(SupportGroups.FrameBelow), piece.SupportGroup);
+    }
+
+    [Theory]
+    [InlineData("  frame-cell 0 x 1", 4)]
+    [InlineData("  frame-cell 0 1", 4)]
+    [InlineData("  frame-cell 0 0 1 2", 4)]
+    public void A_frame_cell_line_that_is_not_three_whole_numbers_is_a_read_error_naming_its_line(string line, int lineNumber)
+    {
+        var text = "lattice-catalogue 3\npiece StructureModStairwell kit=ItemKitModStairs option=0 grid=large support=lattice.support.frame-below\n" +
+                   "  step material=ItemKitModStairs*1 exit=ItemWrench air=no\n" + line + "\n";
+
+        var error = Error(CatalogueFile.Read(new StringReader(text), "bad.lcat"));
+
+        Assert.Equal(lineNumber, error.Line);
+        Assert.StartsWith("frame-cell needs", error.Problem);
+    }
+
+    [Fact]
+    public void A_frame_cell_on_a_piece_that_asks_no_frame_is_a_read_error()
+    {
+        const string text = """
+            lattice-catalogue 3
+            piece StructureModStairs kit=ItemKitModStairs option=0 grid=large frame=none
+              step material=ItemKitModStairs*1 exit=ItemWrench air=no
+              frame-cell 0 0 0
+            """;
+
+        Assert.Equal(4, Error(CatalogueFile.Read(new StringReader(text), "bad.lcat")).Line);
+    }
+
+    [Fact]
+    public void A_frame_word_other_than_none_is_a_read_error()
+    {
+        const string text = """
+            lattice-catalogue 3
+            piece StructureModStairs kit=ItemKitModStairs option=0 grid=large frame=maybe
+              step material=ItemKitModStairs*1 exit=ItemWrench air=no
+            """;
+
+        Assert.Equal(2, Error(CatalogueFile.Read(new StringReader(text), "bad.lcat")).Line);
+    }
+
+    private static Lattice.TestKit.FileError Error<T>(Result<T, Lattice.TestKit.FileError> result) where T : notnull =>
+        result.TryGetError(out var error) ? error : throw new Xunit.Sdk.XunitException($"Expected a read error, got {result}.");
+
     [Fact]
     public void A_piece_in_two_kits_is_written_once_under_its_own_kit()
     {

@@ -6,9 +6,11 @@ using Assets.Scripts.Objects.Electrical;
 using Assets.Scripts.Objects.Items;
 using Assets.Scripts.Networks;
 using Assets.Scripts.Objects.Pipes;
+using Assets.Scripts.Objects.Structures;
 using Assets.Scripts.Util;
 using Lattice.Api;
 using Lattice.Core.Catalogue;
+using Lattice.Core.Logging;
 using Lattice.Core.Ports;
 using Lattice.Core.World;
 using Lattice.Game.Looks;
@@ -28,15 +30,17 @@ namespace Lattice.Game.Catalogue;
 /// item prefabs that are an <c>IConstructor</c> (Assets.Scripts.Objects.Items/IConstructor.cs). The spray cans are the
 /// <c>SprayCan</c> prefabs, each with its <c>PaintMaterial</c>'s colour index (Assets.Scripts/GameManager.cs
 /// <c>GetColorIndex</c>) and its <c>UseAmount</c> and <c>MaxQuantity</c> (Objects.Items/Consumable.cs); the labellers are
-/// the <c>Labeller</c> prefabs (Assets.Scripts.Objects.Items/Labeller.cs). Build it after the game's prefabs are loaded.
+/// the <c>Labeller</c> prefabs (Assets.Scripts.Objects.Items/Labeller.cs). A prefab whose frame cells cannot be read is
+/// logged as a warning on <c>log</c> when it is read. Build it after the game's prefabs are loaded.
 /// </summary>
 internal sealed class GamePrefabSource : IPrefabSource
 {
     private const BindingFlags Declared =
         BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
-    public GamePrefabSource()
+    public GamePrefabSource(LogSink log)
     {
+        _log = log;
         var prefabs = Prefab.AllPrefabs;
         var kits = new List<KitData>(256);
         var structures = new List<PrefabKey>(prefabs.Count / 2);
@@ -80,6 +84,7 @@ internal sealed class GamePrefabSource : IPrefabSource
         _listedItems = new Lazy<IReadOnlyList<ListedItem>>(ListItems);
     }
 
+    private readonly LogSink _log;
     private readonly List<Structure> _structures;
     private readonly List<Item> _items;
     private readonly Lazy<IReadOnlyList<ListedPiece>> _listed;
@@ -137,6 +142,7 @@ internal sealed class GamePrefabSource : IPrefabSource
             BoundsCentre = BoundsCentreOf(structure),
             Snap = Option.Some(SnapOf(structure)),
             Turning = TurningOf(structure),
+            Frame = FrameOf(structure),
         });
     }
 
@@ -255,6 +261,43 @@ internal sealed class GamePrefabSource : IPrefabSource
         foreach (var cell in cells)
             offsets.Add(new CellOffset(cell.x, cell.y, cell.z));
         return ValueList.From(offsets);
+    }
+
+    // What the game asks below the piece. Stairs.CanConstruct asks a frame only when the prefab's own RequiresFrame
+    // is set, under any of its GridBounds cells; HeatExchangerBase.CanConstruct only when SmallGrid.RequiresFrame is set
+    // (decompile Assets.Scripts.Objects.Structures/Stairs.cs, Assets.Scripts.Objects.Pipes/HeatExchangerBase.cs).
+    private FrameNeed FrameOf(Structure structure) => structure switch
+    {
+        Stairs { RequiresFrame: false } => FrameNeed.None,
+        Stairs stairs => FrameNeed.UnderAny(FrameCellsOf(stairs)),
+        HeatExchangerBase { RequiresFrame: false } => FrameNeed.None,
+        _ => FrameNeed.OwnCell,
+    };
+
+    // A stairs' cells as Stairs.CanConstruct walks them (GridBounds._grids through GetLocalGrids): decimetres from its
+    // pivot, unturned, each a whole number of its own cells (Structure.GetLocalGridBounds steps them a GridSize apart
+    // from a cell's corner). None, or one off the cell lattice, and the own cell stands in, with a warning.
+    private ValueList<CellOffset> FrameCellsOf(Stairs stairs)
+    {
+        var grids = stairs.GridBounds?._grids;
+        var size = (int)Math.Round(stairs.GridSize * 10f);
+        if (grids == null || grids.Length == 0 || size <= 0)
+            return Unreadable(stairs, "its GridBounds holds no cells");
+        var cells = new List<CellOffset>(grids.Length);
+        foreach (var grid in grids)
+        {
+            if (grid.x % size != 0 || grid.y % size != 0 || grid.z % size != 0)
+                return Unreadable(stairs, $"its GridBounds cell ({grid.x}, {grid.y}, {grid.z}) dm is not a whole number of {size} dm cells");
+            cells.Add(new CellOffset(grid.x / size, grid.y / size, grid.z / size));
+        }
+
+        return ValueList.From(cells);
+    }
+
+    private ValueList<CellOffset> Unreadable(Stairs stairs, string why)
+    {
+        _log.Warning($"Lattice checks for a frame only under {stairs.PrefabName}'s own cell: {why}. The game may accept a frame under another of its cells.");
+        return ValueList<CellOffset>.Empty;
     }
 
     // Constructables in list order: the option index the game places and the build panel selects by

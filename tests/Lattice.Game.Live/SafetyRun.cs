@@ -9,6 +9,7 @@ using Assets.Scripts.Objects.Pipes;
 using Lattice.Api;
 using Lattice.Core.Catalogue;
 using Lattice.Core.Ports;
+using Lattice.Core.Logging;
 using Lattice.Game.Catalogue;
 using Lattice.Game.World;
 using TerrainSystem;
@@ -77,7 +78,7 @@ internal static class SafetyRun
     {
         var path = Path.Combine(outDir, "catalogue-world.lcat");
         line("safety catalogue: " + CatalogueExport.Write(path).Match(r => $"{r.Report} -> {r.Path}", e => "FAIL " + e));
-        var source = new GamePrefabSource();
+        var source = new GamePrefabSource(LogSink.To(line));
         var catalogue = new PrefabCatalogue(source);
         int air = 0, heat = 0, supplies = 0, vents = 0, controls = 0, modded = 0;
         var byName = new Dictionary<string, PieceFacts>();

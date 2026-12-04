@@ -17,6 +17,7 @@ using Assets.Scripts.Util;
 using Cysharp.Threading.Tasks;
 using HarmonyLib;
 using Lattice.Api;
+using Lattice.Core.Logging;
 using Lattice.Game.Catalogue;
 using Lattice.Core.Catalogue;
 using Lattice.Core.Ports;
@@ -147,7 +148,7 @@ internal static class BuilderTurnsRun
         _stand = body.ThingTransformPosition;
         yield return Hold(60);
 
-        var source = new GamePrefabSource();
+        var source = new GamePrefabSource(LogSink.To(line));
         var catalogue = new PrefabCatalogue(source);
         var plan = new List<(PieceFacts Piece, Structure Prefab, Item Kit)>();
         var skipped = 0;

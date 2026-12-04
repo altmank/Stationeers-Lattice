@@ -31,7 +31,10 @@ internal sealed class TestSupportFacts(FakeCatalogue catalogue) : ISupportFacts
 /// <summary>
 /// The pieces support tests use: the hand catalogue plus modded pieces (kits no base game has) in each census group,
 /// a piece the census does not know (ask-game), one in a group Lattice does not model (rocket) and one in a mod's own
-/// group. Frames allow mounting and block their cell; walls offer nothing.
+/// group. Of the frame-below pieces, a stairs and a small heat exchanger whose prefabs ask no frame (<c>frame=none</c>)
+/// and a stairwell two large cells long along its own +Z that asks a frame under either cell (<c>frame-cell</c>); the
+/// floor machine and the big machine ask one under their own cell. Frames allow mounting and block their cell; walls
+/// offer nothing.
 /// </summary>
 internal static class SupportBench
 {
@@ -42,6 +45,17 @@ internal static class SupportBench
 
         piece ModBigMachine kit=ItemModBigKit option=0 grid=large support=lattice.support.frame-below
           step material=ItemModBigKit*1 exit=ItemWrench air=no
+
+        piece ModStairs kit=ItemModStairsKit option=0 grid=large support=lattice.support.frame-below frame=none
+          step material=ItemModStairsKit*1 exit=ItemWrench air=no
+
+        piece ModStairwell kit=ItemModStairwellKit option=0 grid=large support=lattice.support.frame-below
+          step material=ItemModStairwellKit*1 exit=ItemWrench air=no
+          frame-cell 0 0 0
+          frame-cell 0 0 1
+
+        piece ModHeatExchanger kit=ItemModExchangerKit option=0 grid=small support=lattice.support.frame-below frame=none
+          step material=ItemModExchangerKit*1 exit=ItemWrench air=no
 
         piece ModFlag kit=ItemModFlagKit option=0 grid=small support=lattice.support.frame-or-ground
           step material=ItemModFlagKit*1 exit=ItemWrench air=no
@@ -98,6 +112,8 @@ internal static class SupportBench
             .With("StructureWallIron", SupportFacts.Nothing)
             .With("ModFiltration", SupportFacts.Nothing)
             .With("ModBigMachine", SupportFacts.Nothing)
+            .With("ModStairs", SupportFacts.Nothing)
+            .With("ModStairwell", SupportFacts.Nothing)
             .With("ModShaft", SupportFacts.Nothing)
             .With("ModWallLight", SupportFacts.Nothing)
             .With("ModFrameLight", SupportFacts.Nothing with { RequiresFrame = true });
