@@ -6,8 +6,10 @@
     Saves are copied byte for byte and checked by SHA1 against their source; nothing is ever written to a source.
     The catalogue data file is the Catalogue reader's output when given (-Catalogue), else the test kit's
     hand-written catalogue.
+    The newest support-parity-*.tsv in <FixturesDir>\support-parity (names carry the run time) is copied byte for byte as
+    generated\support-parity.tsv: the game's own support verdicts, which the support parity test holds Lattice to.
 .PARAMETER FixturesDir
-    The folder of live-run logs and data (bridge\, saving\, bigbase\, catalogue\); default: the nearest LatticeFixtures
+    The folder of live-run logs and data (bridge\, saving\, bigbase\, catalogue\, support-parity\); default: the nearest LatticeFixtures
     folder above the repo, none if there is none. Saves are never read from it.
 .PARAMETER Saves
     The library worlds to copy (default: lattice-gen-big, lattice-known and lattice-builder-turns). Each save is copied from
@@ -103,6 +105,16 @@ $vanillaSource = if ($FixturesDir) { Join-Path $FixturesDir 'catalogue\catalogue
 if ($vanillaSource -and (Test-Path $vanillaSource)) {
     Copy-Item -LiteralPath $vanillaSource -Destination (Join-Path $generated 'catalogue-vanilla.lcat') -Force
     Write-Host "vanilla   $vanillaSource -> catalogue-vanilla.lcat"
+}
+
+# The support-parity records (the game's own support verdicts, written by the live probe), the newest run's file. They hold game text, so they are never committed.
+$parityDir = if ($FixturesDir) { Join-Path $FixturesDir 'support-parity' } else { '' }
+$parityNewest = if ($parityDir -and (Test-Path $parityDir)) { Get-ChildItem -LiteralPath $parityDir -Filter 'support-parity-*.tsv' -File | Sort-Object Name | Select-Object -Last 1 } else { $null }
+if ($parityNewest) {
+    Copy-Item -LiteralPath $parityNewest.FullName -Destination (Join-Path $generated 'support-parity.tsv') -Force
+    Write-Host "parity    $($parityNewest.FullName) -> support-parity.tsv"
+} else {
+    Write-Host 'parity    no support-parity-*.tsv in the fixtures folder: nothing copied'
 }
 
 $catalogueTarget = Join-Path $generated 'catalogue.lcat'
