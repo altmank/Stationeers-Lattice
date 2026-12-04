@@ -133,7 +133,9 @@ internal sealed record Scenario(string Name, int TurnDegrees, Vector3 PieceAt, Q
 /// <c>support-parity</c>, a new world: for every structure prefab Lattice puts in the groups FrameBelow or FrameOrGround, the
 /// same placement is asked of the game (<see cref="GamePlacementCheck"/>, the check Lattice's own validation calls) and of
 /// Lattice (one ghost through the command path, its finding read once validation is idle). Then, for every prefab with a
-/// control side, one ghost with nothing in front of its controls, and one with a frame in front. Disagreement is the finding
+/// control side, one ghost with nothing in front of its controls, and one with a frame in front. A controls case stands on a
+/// fresh spot (never a floor-phase one) and a face-mounted device where the game accepts it; a game refusal that is a rule
+/// about where the piece may exist (not a "blocked by") is a skip line, not a record. Disagreement is the finding
 /// and is never a FAIL; FAIL is a fault of the run itself.
 /// <para>
 /// Shared state: each scenario's spawned structures are destroyed, by the Thing <see cref="Scene.Spawn"/> returned, and its
@@ -148,6 +150,8 @@ internal static class SupportParityRun
     private const float Lift = 6f;
     private const float Gap = 6f;
     private const int Spots = 8;
+    // The floor phase's frames stand at spots 0..FloorSpots-1; the controls section never hands those spots out.
+    private const int FloorSpots = 3;
     // DIAGNOSTIC: these waits are targets, not measured (no record or test sizes them). Every record line prints its wait in
     // ms; census-parity run 2 sizes the limits from those, and the VM run's ExpectedMinutes and PhaseLimit likewise.
     private const float WaitLimitSeconds = 30f;
@@ -204,6 +208,7 @@ internal static class SupportParityRun
             .Match(static m => m, static r => throw new InvalidOperationException(r.ToString()));
         private Option<PlanId> _plan = Option<PlanId>.None;
         private int _ordinal;
+        private readonly HashSet<string> _ruleSkipped = [];
         private int _agree;
         private int _disagree;
         private int _skipped;
@@ -214,12 +219,12 @@ internal static class SupportParityRun
         public IEnumerator Floor(Area area)
         {
             var built = new List<Structure>();
-            for (var i = 0; i < 3; i++)
+            for (var i = 0; i < FloorSpots; i++)
                 if (Scene.Spawn(Scene.FrameName, area.Spot(i, false), Quaternion.identity, int.MaxValue) is { } frame)
                     built.Add(frame);
             yield return Frames(SettleFrames);
             say($"floor {built.Count} frames at y {area.AirY.ToString("0.##", CultureInfo.InvariantCulture)}");
-            if (built.Count < 3)
+            if (built.Count < FloorSpots)
                 line("FAIL support-parity: the floor frames did not spawn");
             Destroy(built);
             yield return Frames(SettleFrames);
@@ -504,27 +509,144 @@ internal static class SupportParityRun
             foreach (var host in new[] { "frame", "wall" })
                 foreach (var (index, turn) in turns)
                 {
-                    var hostAt = area.Spot(_ordinal++, false);
-                    var at = hostAt + Vector3.right;
-                    var wallFound = new WallFound();
-                    if (host == "wall")
-                        yield return WallSetup(hostAt, piece, at, turn, wallFound);
-                    var hostSetup = host == "frame" ? Frame(hostAt) : wallFound.Value;
-                    if (hostSetup == null)
+                    var hostAt = FreshSpot(area);
+                    var mount = new MountFound();
+                    yield return FindMount(host, hostAt, piece, turn, WallCandidates(hostAt), mount);
+                    if (mount.Host == null)
                     {
-                        Skip($"{prefab.name} controls wall", "no wall prefab the game lets this device mount on");
+                        if (host == "wall")
+                            Skip($"{prefab.name} controls wall", "no wall prefab the game lets this device mount on");
+                        else
+                            NoMount(prefab, host, mount);
                         break;
                     }
 
+                    var hostSetup = mount.Host;
+                    var at = mount.At;
                     yield return ControlCase(prefab, piece, host, "controls-clear", index, turn, at, hostAt + Vector3.right * Cell, [hostSetup], false, null);
                     if (host == "frame" && first)
                     {
                         first = false;
                         yield return Blocked(prefab, piece, host, index, turn, at, hostAt + Vector3.right * Cell, hostSetup);
                         if (NamedControls.Contains(prefab.name))
-                            yield return Neighbours(prefab, piece, index, turn, at, hostAt, hostSetup, area);
+                            yield return Neighbours(prefab, piece, host, index, turn, at, hostAt + Vector3.right * Cell, hostSetup);
                     }
                 }
+        }
+
+        // Shared state: a case's host, device and neighbours all lie within 4 m of its spot, and spots are 6 m apart, so no two
+        // cases share a cell. A spot is reused only after its case has destroyed everything it spawned and waited for it to go
+        // (ControlCase), and the floor phase's spots (the first FloorSpots) are never handed out, so no floor frame is there.
+
+        private Vector3 FreshSpot(Area area)
+        {
+            int ordinal;
+            do
+                ordinal = _ordinal++;
+            while (ordinal % Spots < FloorSpots);
+            return area.Spot(ordinal, false);
+        }
+
+        // A large face piece stands on its host's face plane, a grid line on its forward's axis (Snaps.Off; Snap.cs OnFaces, which
+        // cite InventoryManager.UpdatePlacement, PlacementSnap.Face). A small piece stands in the cell above its floor frame. The
+        // small snap points are multiples of 0.5 m and its grid lines lie a quarter metre off them, so a face-placed small piece
+        // is on a line along its forward axis and on snap on the other two. Each candidate is one Lattice's own snap rule holds
+        // (SnapHolds); the game is asked of each with the host in place and the first it accepts is kept. None accepted leaves the
+        // mount empty, and the caller reports the game's own refusal.
+        private static List<Vector3> WallCandidates(Vector3 hostAt) => [hostAt + Vector3.right];
+
+        private static List<Vector3> FloorCandidates(Vector3 hostAt, PieceFacts piece, Quaternion turn)
+        {
+            if (piece.Grid != GridSize.Small)
+                return [hostAt + Vector3.up * Cell];
+            var forward = Snapped(turn * Vector3.forward);
+            var found = new List<Vector3>();
+            foreach (var along in new[] { 0f, 0.25f, -0.25f })
+                foreach (var up in new[] { 0f, 0.5f })
+                {
+                    var candidate = hostAt + Vector3.up * (Cell / 2f + up) + forward * along;
+                    if (SnapHolds(piece, turn, candidate))
+                        found.Add(candidate);
+                }
+
+            return found;
+        }
+
+        // Lattice's snap rule for a cell: on the snap on every axis, or for a face piece on a grid line along its forward's axis
+        // and on snap on the other two (Snaps.Off).
+        private static bool SnapHolds(PieceFacts piece, Quaternion turn, Vector3 metres)
+        {
+            var cell = ToCell(metres);
+            if (!piece.Snap.Holds(cell))
+                return false;
+            if (!piece.Snap.OnFaces)
+                return true;
+            var forward = Snapped(turn * Vector3.forward);
+            var (along, key) = Mathf.Abs(forward.x) > 0.5f ? (piece.Snap.X, cell.X) : Mathf.Abs(forward.y) > 0.5f ? (piece.Snap.Y, cell.Y) : (piece.Snap.Z, cell.Z);
+            return along.Size <= 0f || (along.OnLine(key) && !along.Holds(key));
+        }
+
+        private sealed class MountFound
+        {
+            public Setup? Host { get; set; }
+
+            public Vector3 At { get; set; }
+
+            /// <summary>The game's refusal of the last candidate tried; none when the game gave no refusal text.</summary>
+            public string? Refusal { get; set; }
+        }
+
+        // A mount the game accepted nowhere. A refusal that names a structure is the probe's own collision, a FAIL; any other
+        // refusal is a rule about where the piece may exist, a skip once per prefab (no record either way).
+        private void NoMount(Structure prefab, string host, MountFound mount)
+        {
+            if (mount.Refusal is { } text && !text.Contains("blocked by", StringComparison.OrdinalIgnoreCase))
+            {
+                if (_ruleSkipped.Add(prefab.name))
+                    Skip($"{prefab.name} controls", $"game requires {ParityText.ForLog(text)}");
+                return;
+            }
+
+            Fault($"{prefab.name} controls {host}", $"no cell the piece's snap holds and the game accepts: {(mount.Refusal == null ? "none offered" : ParityText.ForLog(mount.Refusal))}");
+        }
+
+        private IEnumerator FindMount(string host, Vector3 hostAt, PieceFacts piece, Quaternion turn, List<Vector3> candidates, MountFound found)
+        {
+            var hosts = new List<Setup>();
+            if (host == "frame")
+                hosts.Add(Frame(hostAt));
+            else if (WallNames.FirstOrDefault(n => Prefab.Find<Structure>(n) != null) is { } name)
+                foreach (var yaw in new[] { 0f, 90f, 180f, 270f })
+                    hosts.Add(new Setup(name, hostAt, Quaternion.Euler(0f, yaw, 0f)));
+            foreach (var candidateHost in hosts)
+            {
+                if (candidates.Count == 0)
+                    yield break;
+                if (Scene.Spawn(candidateHost.Prefab, candidateHost.At, candidateHost.Turn, int.MaxValue) is not { } spawned)
+                    continue;
+                yield return Frames(SettleFrames);
+                Vector3? hit = null;
+                foreach (var candidate in candidates)
+                {
+                    var verdict = AskGame(new Placement(piece.Key, ToCell(candidate), TurnOf(turn)));
+                    if (verdict is GameVerdict.Accepts)
+                    {
+                        hit = candidate;
+                        break;
+                    }
+
+                    found.Refusal = verdict is GameVerdict.Refuses refused ? refused.Message : null;
+                }
+
+                OnServer.Destroy(spawned);
+                yield return Frames(2);
+                if (hit is { } at)
+                {
+                    found.Host = candidateHost;
+                    found.At = at;
+                    yield break;
+                }
+            }
         }
 
         private IEnumerator ControlsOnFloor(Structure prefab, PieceFacts piece, Area area)
@@ -535,14 +657,24 @@ internal static class SupportParityRun
             var first = true;
             foreach (var (index, turn) in turns)
             {
-                var cell = area.Spot(_ordinal++, false) + Vector3.up * Cell;
-                var at = Anchored(cell, piece);
-                var floor = Frame(cell + Vector3.down * Cell);
+                var hostAt = FreshSpot(area);
+                var cell = hostAt + Vector3.up * Cell;
+                var mount = new MountFound();
+                yield return FindMount("frame", hostAt, piece, turn, FloorCandidates(hostAt, piece, turn), mount);
+                if (mount.Host is not { } floor)
+                {
+                    NoMount(prefab, "floor", mount);
+                    continue;
+                }
+
+                var at = mount.At;
                 yield return ControlCase(prefab, piece, "floor", "controls-clear", index, turn, at, cell, [floor], false, null);
                 if (first)
                 {
                     first = false;
                     yield return Blocked(prefab, piece, "floor", index, turn, at, cell, floor);
+                    if (NamedControls.Contains(prefab.name))
+                        yield return Neighbours(prefab, piece, "floor", index, turn, at, cell, floor);
                 }
             }
         }
@@ -555,7 +687,7 @@ internal static class SupportParityRun
             yield return ControlCase(prefab, piece, host, "controls-blocked", index, turn, at, deviceCell, [.. floor, Frame(ahead)], true, null);
         }
 
-        private IEnumerator Neighbours(Structure prefab, PieceFacts piece, int index, Quaternion turn, Vector3 at, Vector3 hostAt, Setup hostSetup, Area area)
+        private IEnumerator Neighbours(Structure prefab, PieceFacts piece, string host, int index, Quaternion turn, Vector3 at, Vector3 deviceCell, Setup hostSetup)
         {
             var steps = new (string Name, Vector3 By)[]
             {
@@ -564,7 +696,7 @@ internal static class SupportParityRun
             foreach (var (name, by) in steps)
             {
                 var copy = new Setup(prefab.name, at + by, turn);
-                yield return ControlCase(prefab, piece, "frame", $"controls-neighbour-{name}", index, turn, at, hostAt + Vector3.right * Cell, [hostSetup, copy], false, copy);
+                yield return ControlCase(prefab, piece, host, $"controls-neighbour-{name}", index, turn, at, deviceCell, [hostSetup, copy], false, copy);
             }
         }
 
@@ -603,6 +735,14 @@ internal static class SupportParityRun
 
             if (game is not GameVerdict.Accepts || answer.Verdict is LatticeVerdict.Refuses)
             {
+                if (game is GameVerdict.Refuses rule && !rule.Message.Contains("blocked by", StringComparison.OrdinalIgnoreCase))
+                {
+                    // A rule about where the piece may exist at all, not a controls finding: no record.
+                    if (_ruleSkipped.Add(prefab.name))
+                        Skip($"{prefab.name} controls", $"game requires {ParityText.ForLog(rule.Message)}");
+                    yield break;
+                }
+
                 var gameText = game is GameVerdict.Refuses g ? $"game refused \"{ParityText.ForLog(g.Message)}\"" : game == null ? "no cursor" : "game accepts";
                 var latticeText = answer.Verdict is LatticeVerdict.Refuses l ? $"{l.Code} \"{ParityText.ForLog(l.Message)}\"" : "ok";
                 Fault($"{prefab.name} {scenario}", $"the probe's own placement is refused, so its answer says nothing about controls: {gameText}, lattice {latticeText}");
@@ -685,35 +825,6 @@ internal static class SupportParityRun
             }
 
             return found;
-        }
-
-        private sealed class WallFound
-        {
-            public Setup? Value { get; set; }
-        }
-
-        // The wall's plate faces a way that depends on its yaw and is not read from the prefab: each of four yaws is spawned,
-        // the game asked about the device on it (after the same settle frames as every probe), and the first the game accepts is kept.
-        private IEnumerator WallSetup(Vector3 hostAt, PieceFacts piece, Vector3 at, Quaternion turn, WallFound found)
-        {
-            var name = WallNames.FirstOrDefault(n => Prefab.Find<Structure>(n) != null);
-            if (name == null)
-                yield break;
-            foreach (var yaw in new[] { 0f, 90f, 180f, 270f })
-            {
-                var wall = new Setup(name, hostAt, Quaternion.Euler(0f, yaw, 0f));
-                if (Scene.Spawn(wall.Prefab, wall.At, wall.Turn, int.MaxValue) is not { } probe)
-                    continue;
-                yield return Frames(SettleFrames);
-                var ok = _game.Check(new Placement(piece.Key, ToCell(at), TurnOf(turn))).Match(static _ => true, static _ => false);
-                OnServer.Destroy(probe);
-                yield return Frames(2);
-                if (ok)
-                {
-                    found.Value = wall;
-                    yield break;
-                }
-            }
         }
 
         // ---- shared reads ----
