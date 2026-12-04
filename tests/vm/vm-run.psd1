@@ -27,6 +27,18 @@
             Pass = @{ Require = @(@{ Regex = '^LIVE done$'; Min = 1; In = 'out\live-bridge-render-timing.log' })
                       Forbid = @(@{ Regex = '\bFAIL\b'; In = 'out\live-bridge-render-timing.log' }) }
         }
+        # Writes the vanilla catalogue and nothing else: no -lattice-live, so no live mode runs and no hook applies (prelaunch.ps1 stops a run with no
+        # -lattice-live mode; judge.ps1 reads the live bridge log). The game quits by itself after the file is written; the done file ends the watch first.
+        # ExpectedMinutes, StallSeconds and the PhaseLimit value are targets, not measured.
+        'catalogue-export' = @{
+            Kind = 'proof'; NoWorld = $true; ExpectedMinutes = 5; StallSeconds = 600
+            GameArgs = '-lattice-write-catalogue {out}\catalogue-vanilla.lcat'
+            Phases = [ordered]@{ bepinex = 'Chainloader startup complete'; mods = 'Loaded Entrypoints'; written = 'Catalogue written to ' }
+            PhaseLimit = @{ written = 300 }
+            DoneGlob = '{out}\catalogue-vanilla.lcat'
+            Pass = @{ Require = @(@{ Regex = '^.*Catalogue written to '; Min = 1; In = 'Player.log' })
+                      Forbid = @(@{ Regex = 'Catalogue not written'; In = 'Player.log' }) }
+        }
         'render' = @{
             Kind = 'proof'; World = 'lattice-gen-big'; ExpectedMinutes = 5; StallSeconds = 600; NoPlans = $true
             GameArgs = '-lattice-live render -lattice-client-data {data} -lattice-out {out} -lattice-save {savefile} -lattice-shots {out}\shots'
