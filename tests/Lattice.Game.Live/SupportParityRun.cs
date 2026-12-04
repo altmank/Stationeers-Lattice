@@ -134,7 +134,9 @@ internal sealed record Scenario(string Name, int TurnDegrees, Vector3 PieceAt, Q
 /// same placement is asked of the game (<see cref="GamePlacementCheck"/>, the check Lattice's own validation calls) and of
 /// Lattice (one ghost through the command path, its finding read once validation is idle). Then, for every prefab with a
 /// control side, one ghost with nothing in front of its controls, and one with a frame in front. A controls case stands on a
-/// fresh spot (never a floor-phase one) and a face-mounted device where the game accepts it; a game refusal that is a rule
+/// fresh spot (never a floor-phase one) and a face-mounted device where the game accepts it: a large face piece on a frame or
+/// wall host, a small wall-mounted device (support group WallMount) on a frame with a wall piece on its face and on a frame
+/// alone, and anything else on a frame's floor; a game refusal that is a rule
 /// about where the piece may exist (not a "blocked by") is a skip line, not a record. Disagreement is the finding
 /// and is never a FAIL; FAIL is a fault of the run itself.
 /// <para>
@@ -494,8 +496,8 @@ internal static class SupportParityRun
                 var named = NamedControls.Contains(prefab.name);
                 if (!piece.ControlFace.IsSome && !named)
                     continue;
-                yield return piece.Face.IsSome
-                    ? ControlsOnWalls(prefab, piece, area)
+                yield return piece.Face.IsSome ? ControlsOnWalls(prefab, piece, area)
+                    : IsWallMounted(piece) ? ControlsOnWallMount(prefab, piece, area)
                     : ControlsOnFloor(prefab, piece, area);
             }
         }
@@ -511,8 +513,8 @@ internal static class SupportParityRun
                 {
                     var hostAt = FreshSpot(area);
                     var mount = new MountFound();
-                    yield return FindMount(host, hostAt, piece, turn, WallCandidates(hostAt), mount);
-                    if (mount.Host == null)
+                    yield return FindMount(LegacyHosts(host, hostAt), piece, turn, WallCandidates(hostAt), mount);
+                    if (mount.Hosts == null)
                     {
                         if (host == "wall")
                             Skip($"{prefab.name} controls wall", "no wall prefab the game lets this device mount on");
@@ -521,9 +523,9 @@ internal static class SupportParityRun
                         break;
                     }
 
-                    var hostSetup = mount.Host;
+                    var hostSetup = mount.Hosts;
                     var at = mount.At;
-                    yield return ControlCase(prefab, piece, host, "controls-clear", index, turn, at, hostAt + Vector3.right * Cell, [hostSetup], false, null);
+                    yield return ControlCase(prefab, piece, host, "controls-clear", index, turn, at, hostAt + Vector3.right * Cell, hostSetup, false, null);
                     if (host == "frame" && first)
                     {
                         first = false;
@@ -588,7 +590,8 @@ internal static class SupportParityRun
 
         private sealed class MountFound
         {
-            public Setup? Host { get; set; }
+            /// <summary>The setup structures that stood while the game accepted <see cref="At"/>; none until one is accepted.</summary>
+            public IReadOnlyList<Setup>? Hosts { get; set; }
 
             public Vector3 At { get; set; }
 
@@ -610,20 +613,41 @@ internal static class SupportParityRun
             Fault($"{prefab.name} controls {host}", $"no cell the piece's snap holds and the game accepts: {(mount.Refusal == null ? "none offered" : ParityText.ForLog(mount.Refusal))}");
         }
 
-        private IEnumerator FindMount(string host, Vector3 hostAt, PieceFacts piece, Quaternion turn, List<Vector3> candidates, MountFound found)
+        private static List<List<Setup>> LegacyHosts(string host, Vector3 hostAt)
         {
-            var hosts = new List<Setup>();
             if (host == "frame")
-                hosts.Add(Frame(hostAt));
-            else if (WallNames.FirstOrDefault(n => Prefab.Find<Structure>(n) != null) is { } name)
-                foreach (var yaw in new[] { 0f, 90f, 180f, 270f })
-                    hosts.Add(new Setup(name, hostAt, Quaternion.Euler(0f, yaw, 0f)));
-            foreach (var candidateHost in hosts)
+                return [[Frame(hostAt)]];
+            return WallNames.FirstOrDefault(n => Prefab.Find<Structure>(n) != null) is { } name
+                ? [.. new[] { 0f, 90f, 180f, 270f }.Select(yaw => new List<Setup> { new(name, hostAt, Quaternion.Euler(0f, yaw, 0f)) })]
+                : [];
+        }
+
+        private IEnumerator FindMount(List<List<Setup>> hostSets, PieceFacts piece, Quaternion turn, List<Vector3> candidates, MountFound found)
+        {
+            foreach (var candidateHost in hostSets)
             {
                 if (candidates.Count == 0)
                     yield break;
-                if (Scene.Spawn(candidateHost.Prefab, candidateHost.At, candidateHost.Turn, int.MaxValue) is not { } spawned)
+                var spawned = new List<Structure>();
+                var complete = true;
+                foreach (var setup in candidateHost)
+                {
+                    if (Scene.Spawn(setup.Prefab, setup.At, setup.Turn, int.MaxValue) is { } thing)
+                        spawned.Add(thing);
+                    else
+                    {
+                        Fault($"{setup.Prefab} host", "host structure did not spawn");
+                        complete = false;
+                        break;
+                    }
+                }
+
+                if (!complete)
+                {
+                    Destroy(spawned);
                     continue;
+                }
+
                 yield return Frames(SettleFrames);
                 Vector3? hit = null;
                 foreach (var candidate in candidates)
@@ -638,15 +662,101 @@ internal static class SupportParityRun
                     found.Refusal = verdict is GameVerdict.Refuses refused ? refused.Message : null;
                 }
 
-                OnServer.Destroy(spawned);
+                Destroy(spawned);
                 yield return Frames(2);
                 if (hit is { } at)
                 {
-                    found.Host = candidateHost;
+                    found.Hosts = candidateHost;
                     found.At = at;
                     yield break;
                 }
             }
+        }
+
+        private static bool IsWallMounted(PieceFacts piece) =>
+            piece.Grid == GridSize.Small && piece.SupportGroup.TryGet(out var group) && group == SupportGroups.WallMount;
+
+        // A small wall-mounted device on the +X face of a frame (CanMountOnWall: a blocked large cell behind the mount point, held
+        // by a structure or a face piece). Two hosts: the frame with a wall piece on it (every wall prefab, every yaw, the game
+        // picks the one it accepts) and the frame alone. The device stands in the small cell in front of the face, its control side
+        // turned to +X, away from the face; the first turn and cell the game accepts is kept. None accepted is a skip with the
+        // game's own message (NoMount).
+        private IEnumerator ControlsOnWallMount(Structure prefab, PieceFacts piece, Area area)
+        {
+            var local = Vec(piece.ControlFace.TryGet(out var face) ? face : Direction.ZPlus);
+            var turns = TurnsFor(piece, local, Vector3.right);
+            if (turns.Count == 0)
+            {
+                Skip($"{prefab.name} controls", "no allowed turn points the control side away from the host's +X face");
+                yield break;
+            }
+
+            foreach (var host in new[] { "frame", "wall" })
+            {
+                var hostAt = FreshSpot(area);
+                var mount = new MountFound();
+                var index = -1;
+                var turn = Quaternion.identity;
+                foreach (var (candidateIndex, candidateTurn) in turns)
+                {
+                    yield return FindMount(WallMountHosts(host, hostAt), piece, candidateTurn, WallMountCandidates(hostAt, piece, candidateTurn), mount);
+                    if (mount.Hosts != null)
+                    {
+                        (index, turn) = (candidateIndex, candidateTurn);
+                        break;
+                    }
+                }
+
+                if (mount.Hosts is not { } hosts)
+                {
+                    if (host == "wall")
+                    {
+                        Skip($"{prefab.name} controls wall-mount wall", "no wall prefab and yaw the game lets this device mount on");
+                        continue;
+                    }
+
+                    NoMount(prefab, $"wall-mount {host}", mount);
+                    continue;
+                }
+
+                var deviceCell = hostAt + Vector3.right * Cell;
+                say($"wall-mount {prefab.name} {host} host: {string.Join(" + ", hosts.Select(h => $"{h.Prefab} yaw {h.Turn.eulerAngles.y:0}"))}, turn {index}, at {Text(mount.At)}");
+                var hostName = $"wallmount-{host}";
+                yield return ControlCase(prefab, piece, hostName, "controls-clear", index, turn, mount.At, deviceCell, hosts, false, null);
+                if (!NamedControls.Contains(prefab.name))
+                    continue;
+                // BRIEF GAP: a frame in the large cell in front of the controls is the cell the game requires free for a wall-mounted
+                // device (InvalidBlocked), so the device would refuse its own placement; no controls-blocked case on a wall host.
+                Skip($"{prefab.name} controls-blocked {hostName}", "the cell in front of a wall-mounted device's controls must be free for the game to accept it");
+                yield return Neighbours(prefab, piece, hostName, index, turn, mount.At, deviceCell, hosts);
+            }
+        }
+
+        private static List<List<Setup>> WallMountHosts(string host, Vector3 hostAt)
+        {
+            if (host == "frame")
+                return [[Frame(hostAt)]];
+            return
+            [
+                .. WallNames.Where(n => Prefab.Find<Structure>(n) != null).SelectMany(name =>
+                    new[] { 0f, 90f, 180f, 270f }.Select(yaw => new List<Setup> { Frame(hostAt), new(name, hostAt, Quaternion.Euler(0f, yaw, 0f)) })),
+            ];
+        }
+
+        // The cell on the +X face plane itself: a small FaceMount piece must stand on a large face plane (FacePlanes counts an axis
+        // only when its cell is a multiple of 2 m), so reach 0 first, then the snap-held cells a half metre up, down and across.
+        private static List<Vector3> WallMountCandidates(Vector3 hostAt, PieceFacts piece, Quaternion turn)
+        {
+            var found = new List<Vector3>();
+            foreach (var up in new[] { 0f, 0.5f, -0.5f })
+                foreach (var across in new[] { 0f, 0.5f, -0.5f })
+                {
+                    var candidate = hostAt + Vector3.right * (Cell / 2f) + Vector3.up * up + Vector3.forward * across;
+                    if (SnapHolds(piece, turn, candidate))
+                        found.Add(candidate);
+                }
+
+            return found;
         }
 
         private IEnumerator ControlsOnFloor(Structure prefab, PieceFacts piece, Area area)
@@ -660,15 +770,15 @@ internal static class SupportParityRun
                 var hostAt = FreshSpot(area);
                 var cell = hostAt + Vector3.up * Cell;
                 var mount = new MountFound();
-                yield return FindMount("frame", hostAt, piece, turn, FloorCandidates(hostAt, piece, turn), mount);
-                if (mount.Host is not { } floor)
+                yield return FindMount(LegacyHosts("frame", hostAt), piece, turn, FloorCandidates(hostAt, piece, turn), mount);
+                if (mount.Hosts is not { } floor)
                 {
                     NoMount(prefab, "floor", mount);
                     continue;
                 }
 
                 var at = mount.At;
-                yield return ControlCase(prefab, piece, "floor", "controls-clear", index, turn, at, cell, [floor], false, null);
+                yield return ControlCase(prefab, piece, "floor", "controls-clear", index, turn, at, cell, floor, false, null);
                 if (first)
                 {
                     first = false;
@@ -679,15 +789,15 @@ internal static class SupportParityRun
             }
         }
 
-        private IEnumerator Blocked(Structure prefab, PieceFacts piece, string host, int index, Quaternion turn, Vector3 at, Vector3 deviceCell, Setup hostSetup)
+        private IEnumerator Blocked(Structure prefab, PieceFacts piece, string host, int index, Quaternion turn, Vector3 at, Vector3 deviceCell, IReadOnlyList<Setup> hostSetup)
         {
             var facing = turn * Vec(piece.ControlFace.TryGet(out var face) ? face : Direction.ZPlus);
             var ahead = deviceCell + Snapped(facing) * Cell;
-            var floor = host == "floor" ? new[] { Frame(deviceCell + Vector3.down * Cell) } : [hostSetup];
+            IReadOnlyList<Setup> floor = host == "floor" ? [Frame(deviceCell + Vector3.down * Cell)] : hostSetup;
             yield return ControlCase(prefab, piece, host, "controls-blocked", index, turn, at, deviceCell, [.. floor, Frame(ahead)], true, null);
         }
 
-        private IEnumerator Neighbours(Structure prefab, PieceFacts piece, string host, int index, Quaternion turn, Vector3 at, Vector3 deviceCell, Setup hostSetup)
+        private IEnumerator Neighbours(Structure prefab, PieceFacts piece, string host, int index, Quaternion turn, Vector3 at, Vector3 deviceCell, IReadOnlyList<Setup> hostSetup)
         {
             var steps = new (string Name, Vector3 By)[]
             {
@@ -696,7 +806,7 @@ internal static class SupportParityRun
             foreach (var (name, by) in steps)
             {
                 var copy = new Setup(prefab.name, at + by, turn);
-                yield return ControlCase(prefab, piece, host, $"controls-neighbour-{name}", index, turn, at, deviceCell, [hostSetup, copy], false, copy);
+                yield return ControlCase(prefab, piece, host, $"controls-neighbour-{name}", index, turn, at, deviceCell, [.. hostSetup, copy], false, copy);
             }
         }
 
