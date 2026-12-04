@@ -82,13 +82,13 @@ internal sealed record ProbeRecord(
 /// <summary>One controls case: where a device's controls are, and whether Lattice warned they are blocked.</summary>
 internal sealed record ControlRecord(
     string Prefab, string Host, string Scenario, int Turn, string Anchor, string Front, string Own, string Ahead, string Interact,
-    ControlWarning Warning, bool WarningExpected, long WaitMs)
+    ControlWarning Warning, bool WarningExpected, long WaitMs, long FactsWaitMs)
 {
     public bool Agrees => (Warning is ControlWarning.Raised) == WarningExpected;
 
     public string Line() =>
         $"controls {Prefab} {Host} turn {Turn} anchor {Anchor} front {Front} own {Own} ahead {Ahead} interact {Interact} warn {WarnText()} " +
-        $"{(Agrees ? "agree" : "DISAGREE")} scenario {Scenario} wait {WaitMs} ms";
+        $"{(Agrees ? "agree" : "DISAGREE")} scenario {Scenario} wait {WaitMs} ms facts wait {FactsWaitMs} ms";
 
     public string[] Row() =>
     [
@@ -212,6 +212,7 @@ internal static class SupportParityRun
         private int _ordinal;
         private readonly HashSet<string> _ruleSkipped = [];
         private int _agree;
+        private int _blockedWarned;
         private int _disagree;
         private int _skipped;
         private int _failed;
@@ -402,8 +403,8 @@ internal static class SupportParityRun
                 say($"harness faults {_failed}");
         }
 
-        // The Lattice side: one ghost through the command path, the finding read once validation has settled, the ghost removed by id.
-        private IEnumerator AskLattice(Placement placement, LatticeAnswer answer)
+        // The Lattice side: one ghost through the command path, the finding read once validation has settled (and, when asked, the plan's safety warnings), the ghost removed by id.
+        private IEnumerator AskLattice(Placement placement, LatticeAnswer answer, bool readSafety = false)
         {
             var watch = Stopwatch.StartNew();
             var draft = new GhostDraft(
@@ -444,6 +445,26 @@ internal static class SupportParityRun
 
             answer.WaitMs = watch.ElapsedMilliseconds;
             answer.Timeout = findings.Count == 0;
+            if (readSafety && !answer.Timeout)
+            {
+                var safetyWatch = Stopwatch.StartNew();
+                var safetyUntil = Time.realtimeSinceStartup + WaitLimitSeconds;
+                var warnings = new List<SafetyWarning>();
+                while (!ReadSafety(applied.Changes.Revision, ghost.Id, warnings))
+                {
+                    if (Time.realtimeSinceStartup >= safetyUntil)
+                    {
+                        answer.SafetyTimeout = true;
+                        break;
+                    }
+
+                    yield return null;
+                }
+
+                answer.SafetyWaitMs = safetyWatch.ElapsedMilliseconds;
+                answer.Warnings = warnings;
+            }
+
             answer.Findings = findings;
             answer.Verdict = VerdictOf(findings, ghost.Id);
             world.Commands.Submit(new CommandId(Guid.NewGuid()), new Command.Remove(new Selector.Ids(ValueList.From(new List<GhostId> { ghost.Id }))), LatticeIdentity.Actor);
@@ -461,6 +482,23 @@ internal static class SupportParityRun
                     into.Clear();
                     into.AddRange(ready.Value.Findings.Where(f => f.Ghost == ghost));
                     return into.Count > 0;
+                },
+                static _ => false);
+        }
+
+        /// <summary>The plan's safety warnings that name this ghost, once the plan's facts are ready for a board at or after <paramref name="since"/>; false while they are pending.</summary>
+        private bool ReadSafety(Revision since, GhostId ghost, List<SafetyWarning> into)
+        {
+            if (!_plan.TryGet(out var plan))
+                return false;
+            return world.Plans.Facts(plan).Match(
+                answer =>
+                {
+                    if (answer is not Answer<PlanFacts>.Ready ready || ready.At.Value < since.Value)
+                        return false;
+                    into.Clear();
+                    into.AddRange(ready.Value.Consequences.Where(w => w.Ghosts.Any(g => g == ghost)));
+                    return true;
                 },
                 static _ => false);
         }
@@ -500,6 +538,9 @@ internal static class SupportParityRun
                     : IsWallMounted(piece) ? ControlsOnWallMount(prefab, piece, area)
                     : ControlsOnFloor(prefab, piece, area);
             }
+
+            if (_blockedWarned == 0)
+                Fault("controls", "the controls probe read no safety warning in any blocked case, so its reads are not reaching the safety check");
         }
 
         private IEnumerator ControlsOnWalls(Structure prefab, PieceFacts piece, Area area)
@@ -832,7 +873,7 @@ internal static class SupportParityRun
             var placement = new Placement(piece.Key, ToCell(at), TurnOf(turn));
             var game = AskGame(placement);
             var answer = new LatticeAnswer();
-            yield return AskLattice(placement, answer);
+            yield return AskLattice(placement, answer, readSafety: true);
             var builtId = builtCopy == null ? "" : spawned[spawned.Count - 1].ReferenceId.ToString(CultureInfo.InvariantCulture);
             var interact = InteractPoints(prefab.name, at, turn);
             Destroy(spawned);
@@ -840,6 +881,12 @@ internal static class SupportParityRun
             if (answer.Timeout || answer.Refusal != null)
             {
                 Fault($"{prefab.name} {scenario}", answer.Timeout ? $"validation not idle in {WaitLimitSeconds:0} s" : answer.Refusal!);
+                yield break;
+            }
+
+            if (answer.SafetyTimeout)
+            {
+                Fault($"{prefab.name} {scenario}", $"plan facts still pending after {WaitLimitSeconds:0} s");
                 yield break;
             }
 
@@ -861,22 +908,24 @@ internal static class SupportParityRun
 
             var (anchor, front, own, ahead) = Around(piece, placement);
             var record = new ControlRecord(prefab.name, host, scenario, index, Text(anchor), Text(front), Text(own), Text(ahead), interact,
-                WarningOf(answer.Findings, builtId), expectWarning, answer.WaitMs);
+                WarningOf(answer.Warnings, builtId), expectWarning, answer.WaitMs, answer.SafetyWaitMs);
             _rows.Add(record.Row());
             if (record.Agrees)
                 _agree++;
             else
                 _disagree++;
+            if (expectWarning && record.Warning is ControlWarning.Raised)
+                _blockedWarned++;
             line("support-parity: " + record.Line());
         }
 
-        private static ControlWarning WarningOf(List<Finding> findings, string builtId)
+        private static ControlWarning WarningOf(List<SafetyWarning> warnings, string builtId)
         {
-            foreach (var warns in findings.OfType<Finding.Warns>())
+            foreach (var warning in warnings.Where(w => w.Why.Code == ReasonCodes.ControlsUnreachable))
             {
-                var device = warns.Why.Facts.TryGetValue("device", out var d) ? d : "";
-                var blockers = warns.Why.Facts.TryGetValue("blocked-by", out var b) ? b : "";
-                return new ControlWarning.Raised(warns.Why.Code.Value, MessageOf(warns.Why), blockers, builtId != "" && device == builtId ? "built" : "ghost");
+                var device = warning.Why.Facts.TryGetValue("device", out var d) ? d : "";
+                var blockers = warning.Why.Facts.TryGetValue("blocked-by", out var b) ? b : "";
+                return new ControlWarning.Raised(warning.Why.Code.Value, MessageOf(warning.Why), blockers, builtId != "" && device == builtId ? "built" : "ghost");
             }
 
             return new ControlWarning.Quiet();
@@ -1031,6 +1080,12 @@ internal static class SupportParityRun
         public List<Finding> Findings { get; set; } = [];
 
         public long WaitMs { get; set; }
+
+        public List<SafetyWarning> Warnings { get; set; } = [];
+
+        public long SafetyWaitMs { get; set; }
+
+        public bool SafetyTimeout { get; set; }
 
         public bool Timeout { get; set; }
 
