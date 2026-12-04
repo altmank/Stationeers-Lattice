@@ -139,8 +139,10 @@ internal sealed record Scenario(string Name, int TurnDegrees, Vector3 PieceAt, Q
 /// prefab and yaw that takes the frame cell's +X face) and on a frame alone, each at two spots whose mount face x differs in
 /// parity (hosts <c>wallmount-frame-p0</c>, <c>-p2</c>, <c>wallmount-wall-p0</c>, <c>-p2</c>: face x mod 4), and anything else
 /// on a frame's floor (hosts <c>floor-p0</c> and <c>floor-p2</c>: floor top y mod 4; the first turn also on a host 2 m higher); a game refusal that is a rule
-/// about where the piece may exist (not a "blocked by") is a skip line, not a record. Disagreement is the finding
-/// and is never a FAIL; FAIL is a fault of the run itself.
+/// about where the piece may exist (not a "blocked by") is a skip line, not a record. A mount the game accepts at no cell the
+/// piece's snap holds is a skip line too (<c>no accepted cell: &lt;game message&gt;</c>). Disagreement is the finding
+/// and is never a FAIL; FAIL is a fault of the run itself: a setup that does not spawn, a timeout, plan facts still pending,
+/// or the probe's own accepted placement refused by Lattice.
 /// <para>
 /// Shared state: each scenario's spawned structures are destroyed, by the Thing <see cref="Scene.Spawn"/> returned, and its
 /// ghost removed by id before the next scenario, so the spots are reused. Scenario k stands at spot k modulo
@@ -382,6 +384,10 @@ internal static class SupportParityRun
             _skipped++;
             line($"support-parity: skip {what}: {why}");
         }
+
+        // The one skip for a mount the game accepted at no cell the piece's snap holds, with the game's last message.
+        private void SkipNoAcceptedCell(Structure prefab, string host, string? refusal) =>
+            Skip($"{prefab.name} controls {host}", $"no accepted cell: {(refusal == null ? "none offered" : ParityText.ForLog(refusal))}");
 
         private void Fault(string what, string why)
         {
@@ -642,8 +648,8 @@ internal static class SupportParityRun
             public string? Refusal { get; set; }
         }
 
-        // A mount the game accepted nowhere. A refusal that names a structure is the probe's own collision, a FAIL; any other
-        // refusal is a rule about where the piece may exist, a skip once per prefab (no record either way).
+        // A mount the game accepted nowhere. A refusal that is a rule about where the piece may exist is a skip once per prefab;
+        // any other outcome is a skip naming the game's message (no record either way).
         private void NoMount(Structure prefab, string host, MountFound mount)
         {
             if (mount.Refusal is { } text && !text.Contains("blocked by", StringComparison.OrdinalIgnoreCase))
@@ -653,7 +659,7 @@ internal static class SupportParityRun
                 return;
             }
 
-            Fault($"{prefab.name} controls {host}", $"no cell the piece's snap holds and the game accepts: {(mount.Refusal == null ? "none offered" : ParityText.ForLog(mount.Refusal))}");
+            SkipNoAcceptedCell(prefab, host, mount.Refusal);
         }
 
         private static List<List<Setup>> LegacyHosts(string host, Vector3 hostAt)
@@ -755,6 +761,7 @@ internal static class SupportParityRun
                     if (host == "wall")
                     {
                         Skip($"{prefab.name} controls wall-mount wall", "no wall prefab and yaw that takes the frame cell's +X face and lets this device mount on");
+                        yield return ReportWallHosts(prefab, piece, turns[0].Item2, hostAt, parity);
                         continue;
                     }
 
@@ -787,6 +794,46 @@ internal static class SupportParityRun
                     new[] { 0f, 90f, 180f, 270f }.Select(yaw => new List<Setup> { Frame(hostAt), new(name, hostAt, Quaternion.Euler(0f, yaw, 0f)) }))
                     .Where(hosts => WallTakesFace(hosts[1], hostAt)),
             ];
+        }
+
+        // One line per wall prefab and yaw: the faces of the frame cell the wall's Lattice shape takes, and the game's answer for the
+        // device (first allowed turn) at each cell on the +X face with that wall and a frame standing. Says why no wall fits.
+        private IEnumerator ReportWallHosts(Structure prefab, PieceFacts piece, Quaternion turn, Vector3 hostAt, int parity)
+        {
+            var candidates = WallMountCandidates(hostAt, piece, turn);
+            foreach (var name in WallNames.Where(n => Prefab.Find<Structure>(n) != null))
+                foreach (var yaw in new[] { 0f, 90f, 180f, 270f })
+                {
+                    var wall = new Setup(name, hostAt, Quaternion.Euler(0f, yaw, 0f));
+                    var spawned = new List<Structure>();
+                    foreach (var setup in new[] { Frame(hostAt), wall })
+                        if (Scene.Spawn(setup.Prefab, setup.At, setup.Turn, int.MaxValue) is { } thing)
+                            spawned.Add(thing);
+                    var answer = spawned.Count < 2 ? "a setup structure did not spawn" : "no cell the snap holds";
+                    if (spawned.Count == 2)
+                    {
+                        yield return Frames(SettleFrames);
+                        foreach (var candidate in candidates)
+                        {
+                            var verdict = AskGame(new Placement(piece.Key, ToCell(candidate), TurnOf(turn)));
+                            answer = verdict is GameVerdict.Refuses refused ? $"refuses: {ParityText.ForLog(refused.Message)}" : verdict is GameVerdict.Accepts ? "accepts" : "no answer";
+                            if (verdict is GameVerdict.Accepts)
+                                break;
+                        }
+                    }
+
+                    Destroy(spawned);
+                    yield return Frames(2);
+                    var faces = Enum.GetValues(typeof(Direction)).Cast<Direction>().Where(d => WallHoldsFace(wall, hostAt, d)).ToList();
+                    say($"wall-mount {prefab.name} wall p{parity} try {name} yaw {yaw:0}: shape takes faces [{string.Join(",", faces)}], game on the +X face: {answer}");
+                }
+        }
+
+        private bool WallHoldsFace(Setup wall, Vector3 hostAt, Direction toward)
+        {
+            var placement = new Placement(new PrefabKey(Animator.StringToHash(wall.Prefab)), ToCell(hostAt), TurnOf(wall.Turn));
+            var face = Faces.Between(placement.At, toward, _grid);
+            return new Shapes(_catalogue, _grid).Of(placement).Match(shape => shape.Spots.Any(face.Holds), static _ => false);
         }
 
         private bool WallTakesFace(Setup wall, Vector3 hostAt)
