@@ -98,7 +98,7 @@ internal static class PieceMapper
             Keeps = KeepsOf(prefab.Types),
             Supplies = SuppliesPower(prefab.Types),
             Vents = Has(prefab.Types, PassiveVent),
-            ControlFace = ControlFaceOf(prefab.Controls),
+            ControlFace = ControlFaceOf(prefab.Controls, SupportSideOf(prefab.Placement)),
             Family = TypeFamilies.Of(prefab.Types, prefab.States),
             Look = prefab.Look.Map(look => LookOf(look, prefab.GridMetres)),
             Snap = prefab.Snap.Reduce(PieceSnap.Of(grid.Value.ToPiece())),
@@ -200,15 +200,20 @@ internal static class PieceMapper
         return false;
     }
 
+    // The side a piece rests against: the back of a face-mounted piece (PlacementSnap.FaceMount), else the underside.
+    private static Direction SupportSideOf(int placement) =>
+        placement == (int)FacePlacement.FaceMount ? Direction.ZMinus : Direction.YMinus;
+
     // Each control votes for the side its point lies on, along the axis it lies furthest out on; a point within
-    // ControlDeadZone of the pivot on that axis, or a tie between two sides, names no side.
-    private static Option<Direction> ControlFaceOf(ValueList<Vector> controls)
+    // ControlDeadZone of the pivot on that axis, or a tie between two sides, names no side. A point on the piece's
+    // support side does not vote: that side holds what the piece rests on, never a place to stand.
+    private static Option<Direction> ControlFaceOf(ValueList<Vector> controls, Direction support)
     {
         if (controls.Count == 0)
             return Option<Direction>.None;
         Span<int> votes = stackalloc int[7];
         foreach (var point in controls)
-            if (SideOf(point) is { } side)
+            if (SideOf(point) is { } side && side != support)
                 votes[(int)side]++;
 
         var best = 0;

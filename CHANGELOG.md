@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Fixed: devices standing on a floor (toilets, docks, satellite dishes and others) no longer warn that their controls are blocked by the floor under them.
+
 Fixed: stairs that don't need a frame, stairwells resting on a frame under any part of them, and small direct heat exchangers can now be planned wherever the game lets you build them; Lattice used to refuse them, asking for a frame the game doesn't ask for.
 
 Changed: a multiplayer peer sending bad messages no longer fills the log: each problem is logged once, then at most every five minutes with a count.
