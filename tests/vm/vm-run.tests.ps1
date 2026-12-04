@@ -11,6 +11,21 @@ function Check([string] $name, [bool] $ok, [string] $detail = '') {
     if ($ok) { Write-Host "ok   $name" } else { $script:bad++; Write-Host "FAIL $name $detail" }
 }
 
+# True when the text names the mode as a quoted literal or as a StartsWith("<prefix>" the mode starts with.
+function Test-ModeListed([string] $text, [string] $mode) {
+    if ($text -match "`"$([regex]::Escape($mode))`"") { return $true }
+    foreach ($m in [regex]::Matches($text, 'StartsWith\("([^"]+)"')) { if ($mode.StartsWith($m.Groups[1].Value, [StringComparison]::Ordinal)) { return $true } }
+    return $false
+}
+# The run's mode when it has no saved world to wait for (WorldBuild or NoWorld), else $null.
+function Get-WorldlessMode($run) {
+    if (-not ($run.WorldBuild -or $run.NoWorld)) { return $null }
+    $m = [regex]::Match([string] $run.GameArgs, '-lattice-live (\S+)')
+    if ($m.Success) { $m.Groups[1].Value } else { $null }
+}
+# The text of LiveRun.cs's limit selection: the `_limit = ...;` statement.
+function Get-LimitSelection([string] $liveRun) { [regex]::Match($liveRun, '_limit = [^;]*;').Value }
+
 # The kit strips [ordered] before Import-PowerShellDataFile, which refuses it.
 $tmp = Join-Path ([IO.Path]::GetTempPath()) "vm-run-$PID.psd1"
 try {
@@ -37,6 +52,22 @@ foreach ($n in $names) {
     $reserved = @(@($r.Params.Keys) | Where-Object { $_ -in 'data', 'out', 'save', 'savefile', 'savename', 'client', 'res', 'log', 'runid' })
     Check "$n has no Param named like a vm-client-run token" ($reserved.Count -eq 0) ($reserved -join ',')
     Check "$n has no phase named loading" (-not $r.Phases.ContainsKey('loading'))
+}
+$pluginPath = Join-Path $repo 'tests\Lattice.LiveChecks\Plugin.cs'
+$liveRunPath = Join-Path $repo 'tests\Lattice.Game.Live\LiveRun.cs'
+$pluginOk = Test-Path -LiteralPath $pluginPath
+$liveRunOk = Test-Path -LiteralPath $liveRunPath
+Check 'tests/Lattice.LiveChecks/Plugin.cs exists' $pluginOk $pluginPath
+Check 'tests/Lattice.Game.Live/LiveRun.cs exists' $liveRunOk $liveRunPath
+$pluginText = if ($pluginOk) { [IO.File]::ReadAllText($pluginPath) } else { '' }
+$limitText = if ($liveRunOk) { Get-LimitSelection ([IO.File]::ReadAllText($liveRunPath)) } else { '' }
+foreach ($n in $names) {
+    $mode = Get-WorldlessMode $c.Runs[$n]
+    if (-not $mode) { continue }
+    Check "$n starts from the menu" (Test-ModeListed $pluginText $mode) "mode '$mode' is missing from tests/Lattice.LiveChecks/Plugin.cs"
+    if ($c.Runs[$n].ExpectedMinutes -gt 4) {
+        Check "$n has the long limit" (Test-ModeListed $limitText $mode) "mode '$mode' is missing from tests/Lattice.Game.Live/LiveRun.cs"
+    }
 }
 Check 'no drive path in the file' ($raw -notmatch '[A-Za-z]:\\')
 Check 'no .. in the file' (-not $raw.Contains('..'))
