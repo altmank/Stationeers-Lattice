@@ -2,6 +2,7 @@
 # Tests for publish-bigbase.ps1 against a temp run folder and a temp worlds library. Touches no game or VM.
 # Run: pwsh -NoProfile -File publish-bigbase.tests.ps1   Exit 0 when every case holds, 1 otherwise.
 $ErrorActionPreference = 'Stop'
+if (-not $IsWindows) { Write-Host 'SKIP publish-bigbase.tests.ps1: needs Windows (it builds backslash paths the script reads)'; exit 0 }
 $script = "$PSScriptRoot\publish-bigbase.ps1"
 $root = Join-Path ([IO.Path]::GetTempPath()) "publish-bigbase-test-$PID"
 $savedWorlds = $env:STATIONEERS_WORLDS

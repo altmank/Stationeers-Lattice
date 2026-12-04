@@ -18,8 +18,8 @@
     build or test. Refuses unless the package's Lattice.Api.dll was built from the commit at HEAD (run build.ps1
     first); -Force does not skip that check. Same running-game refusal and target as -Deploy.
 .PARAMETER Target
-    The folder the package is copied into (default Documents/My Games/Stationeers/mods/Lattice). Its contents are
-    replaced.
+    The folder the package is copied into (default Documents/My Games/Stationeers/mods/Lattice, resolved only
+    with -Deploy or -DeployOnly; refused when there is no Documents folder). Its contents are replaced.
 .PARAMETER Force
     Deploy even while Stationeers runs (only for a mod the running game has never loaded). It skips no lock check.
 .PARAMETER LockScript
@@ -51,7 +51,7 @@ param(
     [switch] $Perf,
     [switch] $Deploy,
     [switch] $DeployOnly,
-    [string] $Target = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'My Games\Stationeers\mods\Lattice'),
+    [string] $Target = '',
     [switch] $Force,
     [string] $LockScript = $env:STATIONEERS_GAME_LOCK,
     [string] $BackupRoot = '',
@@ -72,6 +72,10 @@ if (-not (Test-Path (Join-Path $PSScriptRoot 'Directory.Build.props.user')) -and
     $steam = 'C:\Program Files (x86)\Steam\steamapps\common\Stationeers'
     if (Test-Path (Join-Path $steam 'rocketstation_Data\Managed\Assembly-CSharp.dll')) { $env:STATIONEERS_DIR = $steam }
 }
+# Jig's Linux build image keeps the game's assemblies under /opt/stationeers.
+if (-not $env:STATIONEERS_DIR -and $env:SM_LANE_IMAGE -eq '1' -and (Test-Path '/opt/stationeers/rocketstation_Data/Managed/Assembly-CSharp.dll')) {
+    $env:STATIONEERS_DIR = '/opt/stationeers'
+}
 
 function Invoke-Step([string] $name, [scriptblock] $command) {
     Write-Host "== $name" -ForegroundColor Cyan
@@ -84,6 +88,15 @@ function Invoke-Step([string] $name, [scriptblock] $command) {
 
 $package = Join-Path $PSScriptRoot "artifacts\$Configuration\Lattice"
 $takeLock = -not ($NoLock -or $LockHeld)
+
+if (($Deploy -or $DeployOnly) -and -not $Target) {
+    $documents = [Environment]::GetFolderPath('MyDocuments')
+    if (-not $documents) {
+        Write-Host '== deploy refused: no Documents folder; pass -Target' -ForegroundColor Red
+        exit 1
+    }
+    $Target = Join-Path $documents 'My Games\Stationeers\mods\Lattice'
+}
 
 # Decided before anything is built or copied, so a deploy with no lock fails fast and leaves the target alone.
 if (($Deploy -or $DeployOnly) -and $takeLock -and -not ($LockScript -and (Test-Path $LockScript -PathType Leaf))) {
