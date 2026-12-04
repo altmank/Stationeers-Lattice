@@ -239,6 +239,14 @@ internal sealed class LiveRunner : MonoBehaviour
             yield break;
         }
 
+        if (_mode == "support-parity")
+        {
+            _step = _mode;
+            yield return SupportParityRun.Run(_outDir, Line);
+            Finish();
+            yield break;
+        }
+
         if (_mode == "builder-turns")
         {
             _step = _mode;

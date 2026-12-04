@@ -514,7 +514,7 @@ internal static class BuilderTurnsRun
         return new Landing(descending, venting, InventoryManager.ParentHuman?.ParentSlot?.Parent is LanderCapsule);
     }
 
-    private static IEnumerator WaitLanded(Action<string> say, Action fail)
+    internal static IEnumerator WaitLanded(Action<string> say, Action fail)
     {
         var watch = Stopwatch.StartNew();
         var progress = new WaitProgress();
@@ -562,7 +562,7 @@ internal static class BuilderTurnsRun
     }
 
     // A new Lunar Creative world with the first default start, as the game's own newgame command makes one.
-    private static IEnumerator NewWorld(Action<string> say, Action fail)
+    internal static IEnumerator NewWorld(Action<string> say, Action fail)
     {
         var menuFailed = false;
         yield return MainMenu(say, () => menuFailed = true);
