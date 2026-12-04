@@ -57,7 +57,7 @@ internal sealed class PieceOpeningFacts(ICatalogue catalogue) : IOpeningFacts
 
 /// <summary>
 /// A world and a board of modded pieces only (no base game has them): a wall panel, a window pane, a gate (a door), a
-/// truss (a frame), a console (a large device with controls), a power wire, a power cell (a supplier), a scrubber (a
+/// truss (a frame), an APC (a small device mounted on a wall face), a console (a large device with controls), a power wire, a power cell (a supplier), a scrubber (a
 /// small device that keeps air), a gas tube and a vent. Every face piece takes its cell's x+ face. Large cells centre
 /// on odd metres: <see cref="Large"/> gives a large cell's centre; small cells are 5 dm apart from there.
 /// </summary>
@@ -111,6 +111,11 @@ internal sealed class SafetyBench
           cell 0 0 0 pipe
           collision 1
 
+        piece ModApc kit=ItemModApcKit option=0 grid=small turning=face-mount/z/wcf
+          step material=ItemModApcKit*1 exit=ItemWrench air=no
+          cell 0 0 0 device
+          collision 4
+
         piece ModVent kit=ItemModVentKit option=0 grid=small pipe=gas
           step material=ItemModVentKit*1 exit=ItemWrench air=no
           end 0 0 0 x- gas
@@ -153,10 +158,11 @@ internal sealed class SafetyBench
 
     public PrefabKey Key(string piece) => Pieces.Named(piece).Key;
 
-    public StructureRef Real(string piece, Cell at)
+    /// <summary>A built piece; <paramref name="turn"/> is how it stands.</summary>
+    public StructureRef Real(string piece, Cell at, Turn turn = default)
     {
         var structure = new StructureRef(new ReferenceId(++_nextStructure), Key(piece), at);
-        World.Load(new StructureInfo(structure, default, new BuildState.Built(), Option<PaintColour>.None, Option<ThingName>.None, Option<Setting>.None));
+        World.Load(new StructureInfo(structure, turn, new BuildState.Built(), Option<PaintColour>.None, Option<ThingName>.None, Option<Setting>.None));
         return structure;
     }
 
@@ -171,8 +177,8 @@ internal sealed class SafetyBench
         ? network
         : throw new InvalidOperationException("no network");
 
-    public GhostId Build(string piece, Cell at, Option<Finish> finish = default) =>
-        Place(new Intent.Build(new Placement(Key(piece), at, default), finish));
+    public GhostId Build(string piece, Cell at, Option<Finish> finish = default, Turn turn = default) =>
+        Place(new Intent.Build(new Placement(Key(piece), at, turn), finish));
 
     public GhostId Remove(StructureRef target) => Place(new Intent.Remove(target));
 

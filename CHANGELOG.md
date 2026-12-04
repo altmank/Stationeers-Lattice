@@ -4,6 +4,8 @@
 
 Fixed: devices standing on a floor (toilets, docks, satellite dishes and others) no longer warn that their controls are blocked by the floor under them.
 
+Fixed: no false "Controls unreachable" on a device mounted on a wall or standing on a floor at some positions, and the paint, terrain and vent checks read the cell the piece stands in; Lattice used to pick the cell behind the wall or under the floor on every other 2 m, so a wall-mounted power control with its control side facing out was warned about.
+
 Fixed: stairs that don't need a frame, stairwells resting on a frame under any part of them, and small direct heat exchangers can now be planned wherever the game lets you build them; Lattice used to refuse them, asking for a frame the game doesn't ask for.
 
 Changed: a multiplayer peer sending bad messages no longer fills the log: each problem is logged once, then at most every five minutes with a count.

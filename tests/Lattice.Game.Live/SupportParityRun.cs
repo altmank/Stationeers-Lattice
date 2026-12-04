@@ -135,8 +135,10 @@ internal sealed record Scenario(string Name, int TurnDegrees, Vector3 PieceAt, Q
 /// Lattice (one ghost through the command path, its finding read once validation is idle). Then, for every prefab with a
 /// control side, one ghost with nothing in front of its controls, and one with a frame in front. A controls case stands on a
 /// fresh spot (never a floor-phase one) and a face-mounted device where the game accepts it: a large face piece on a frame or
-/// wall host, a small wall-mounted device (support group WallMount) on a frame with a wall piece on its face and on a frame
-/// alone, and anything else on a frame's floor; a game refusal that is a rule
+/// wall host, a small wall-mounted device (support group WallMount) on a frame with a wall piece on its face (only a wall
+/// prefab and yaw that takes the frame cell's +X face) and on a frame alone, each at two spots whose mount face x differs in
+/// parity (hosts <c>wallmount-frame-p0</c>, <c>-p2</c>, <c>wallmount-wall-p0</c>, <c>-p2</c>: face x mod 4), and anything else
+/// on a frame's floor (hosts <c>floor-p0</c> and <c>floor-p2</c>: floor top y mod 4; the first turn also on a host 2 m higher); a game refusal that is a rule
 /// about where the piece may exist (not a "blocked by") is a skip line, not a record. Disagreement is the finding
 /// and is never a FAIL; FAIL is a fault of the run itself.
 /// <para>
@@ -732,9 +734,9 @@ internal static class SupportParityRun
                 yield break;
             }
 
-            foreach (var host in new[] { "frame", "wall" })
+            foreach (var (host, parity) in new[] { "frame", "wall" }.SelectMany(h => new[] { 0, 2 }.Select(p => (h, p))))
             {
-                var hostAt = FreshSpot(area);
+                var hostAt = FreshSpotWithFaceParity(area, parity);
                 var mount = new MountFound();
                 var index = -1;
                 var turn = Quaternion.identity;
@@ -752,7 +754,7 @@ internal static class SupportParityRun
                 {
                     if (host == "wall")
                     {
-                        Skip($"{prefab.name} controls wall-mount wall", "no wall prefab and yaw the game lets this device mount on");
+                        Skip($"{prefab.name} controls wall-mount wall", "no wall prefab and yaw that takes the frame cell's +X face and lets this device mount on");
                         continue;
                     }
 
@@ -762,7 +764,7 @@ internal static class SupportParityRun
 
                 var deviceCell = hostAt + Vector3.right * Cell;
                 say($"wall-mount {prefab.name} {host} host: {string.Join(" + ", hosts.Select(h => $"{h.Prefab} yaw {h.Turn.eulerAngles.y:0}"))}, turn {index}, at {Text(mount.At)}");
-                var hostName = $"wallmount-{host}";
+                var hostName = $"wallmount-{host}-p{parity}";
                 yield return ControlCase(prefab, piece, hostName, "controls-clear", index, turn, mount.At, deviceCell, hosts, false, null);
                 if (!NamedControls.Contains(prefab.name))
                     continue;
@@ -773,16 +775,41 @@ internal static class SupportParityRun
             }
         }
 
-        private static List<List<Setup>> WallMountHosts(string host, Vector3 hostAt)
+        // The wall hosts keep only the wall prefabs and yaws that take the frame cell's +X face, the face the device mounts on,
+        // as Lattice's shape of the wall placement reads it.
+        private List<List<Setup>> WallMountHosts(string host, Vector3 hostAt)
         {
             if (host == "frame")
                 return [[Frame(hostAt)]];
             return
             [
                 .. WallNames.Where(n => Prefab.Find<Structure>(n) != null).SelectMany(name =>
-                    new[] { 0f, 90f, 180f, 270f }.Select(yaw => new List<Setup> { Frame(hostAt), new(name, hostAt, Quaternion.Euler(0f, yaw, 0f)) })),
+                    new[] { 0f, 90f, 180f, 270f }.Select(yaw => new List<Setup> { Frame(hostAt), new(name, hostAt, Quaternion.Euler(0f, yaw, 0f)) }))
+                    .Where(hosts => WallTakesFace(hosts[1], hostAt)),
             ];
         }
+
+        private bool WallTakesFace(Setup wall, Vector3 hostAt)
+        {
+            var placement = new Placement(new PrefabKey(Animator.StringToHash(wall.Prefab)), ToCell(hostAt), TurnOf(wall.Turn));
+            var face = Faces.Between(placement.At, Direction.XPlus, _grid);
+            return new Shapes(_catalogue, _grid).Of(placement).Match(shape => shape.Spots.Any(face.Holds), static _ => false);
+        }
+
+        // Spots alternate in the parity of their +X face (6 m apart), so the next one with the wanted parity (face x mod 4) is near.
+        private Vector3 FreshSpotWithFaceParity(Area area, int parity)
+        {
+            Vector3 spot;
+            do
+                spot = FreshSpot(area);
+            while (FaceParity(spot) != parity);
+            return spot;
+        }
+
+        private static int FaceParity(Vector3 hostAt) => (Mathf.RoundToInt(hostAt.x + Cell / 2f) % 4 + 4) % 4;
+
+        // The top of a frame at the point: where a small floor piece stands.
+        private static int FloorParity(Vector3 hostAt) => (Mathf.RoundToInt(hostAt.y + Cell / 2f) % 4 + 4) % 4;
 
         // The cell on the +X face plane itself: a small FaceMount piece must stand on a large face plane (FacePlanes counts an axis
         // only when its cell is a multiple of 2 m), so reach 0 first, then the snap-held cells a half metre up, down and across.
@@ -819,10 +846,18 @@ internal static class SupportParityRun
                 }
 
                 var at = mount.At;
-                yield return ControlCase(prefab, piece, "floor", "controls-clear", index, turn, at, cell, floor, false, null);
+                yield return ControlCase(prefab, piece, $"floor-p{FloorParity(hostAt)}", "controls-clear", index, turn, at, cell, floor, false, null);
                 if (first)
                 {
                     first = false;
+                    // The same case on a host 2 m higher, so the floor top has the other parity.
+                    var higherAt = FreshSpot(area) + Vector3.up * Cell;
+                    var higher = new MountFound();
+                    yield return FindMount(LegacyHosts("frame", higherAt), piece, turn, FloorCandidates(higherAt, piece, turn), higher);
+                    if (higher.Hosts is { } upper)
+                        yield return ControlCase(prefab, piece, $"floor-p{FloorParity(higherAt)}", "controls-clear", index, turn, higher.At, higherAt + Vector3.up * Cell, upper, false, null);
+                    else
+                        NoMount(prefab, "floor-higher", higher);
                     yield return Blocked(prefab, piece, "floor", index, turn, at, cell, floor);
                     if (NamedControls.Contains(prefab.name))
                         yield return Neighbours(prefab, piece, "floor", index, turn, at, cell, floor);
@@ -937,10 +972,26 @@ internal static class SupportParityRun
             var local = piece.ControlFace.TryGet(out var face) ? face : Direction.ZPlus;
             var facing = _grid.Apply(placement.Turn, local);
             var front = _grid.Neighbour(placement.At, facing, piece.Grid);
-            return (placement.At, front, LargeOf(placement.At, piece.Grid), LargeOf(front, piece.Grid));
+            return piece.Grid == GridSize.Large
+                ? (placement.At, front, placement.At, front)
+                : (placement.At, front, LargeAt(BodyPoint(placement, piece), facing, 0.25f), LargeAt(BodyPoint(placement, piece), facing, 0.75f));
         }
 
-        private Cell LargeOf(Cell cell, GridSize grid) => _grid.Snap(_grid.CentreOf(cell, grid), GridSize.Large);
+        // The point inside a small piece's body, as Lattice's safety check reads it: its anchor's centre half a small cell along
+        // its turned local +Z (face-mounted) or +Y (any other piece).
+        private WorldPosition BodyPoint(Placement placement, PieceFacts piece)
+        {
+            var body = _grid.Apply(placement.Turn, piece.Turning.Placement == PlacedBy.FaceMount ? Direction.ZPlus : Direction.YPlus);
+            return Moved(_grid.CentreOf(placement.At, piece.Grid), body, 0.25f);
+        }
+
+        private Cell LargeAt(WorldPosition body, Direction facing, float metres) => _grid.Snap(Moved(body, facing, metres), GridSize.Large);
+
+        private static WorldPosition Moved(WorldPosition from, Direction direction, float metres)
+        {
+            var unit = Vec(direction);
+            return new WorldPosition(from.X + unit.x * metres, from.Y + unit.y * metres, from.Z + unit.z * metres);
+        }
 
         /// <summary>The world positions of the device's interactable points, read from the game's own cursor put at the placement.</summary>
         private static string InteractPoints(string prefabName, Vector3 at, Quaternion turn)

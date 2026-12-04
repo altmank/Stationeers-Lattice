@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Lattice.Api;
 using Lattice.Core.Board;
+using Lattice.Core.Grid;
 using Lattice.Core.Ports;
 
 namespace Lattice.Core.Safety;
@@ -10,7 +11,9 @@ namespace Lattice.Core.Safety;
 /// Unreachable controls: a device's control side (<see cref="ISafetyFacts.ControlFace"/>, turned as it stands) must
 /// keep the cell in front of it clear. In the planned world that cell is blocked by a piece taking the centre of its
 /// large cell (a frame, a large machine), by a face piece (a wall, a window) between the device's large cell and that
-/// one, or, for a small device, by another small device in that small cell. A device counts when it or a blocker is one
+/// one, or, for a small device, by another small device in that small cell. A small device's own
+/// large cell and the one in front are read from a point inside its body (<see cref="SafetyScan.BodyPoint"/>), not from its
+/// anchor, which lies on the wall or floor face; a control side facing into the piece's support is not checked. A device counts when it or a blocker is one
 /// of the plan's ghosts: the plan's devices, and the devices standing in the cells next to each of the plan's pieces
 /// (found in the cell they stand in). One warning per device, naming the plan's ghosts among it and its blockers.
 /// </summary>
@@ -87,8 +90,22 @@ internal static class Controls
             return;
         var facing = scan.Grid.Apply(device.Turn, local);
         var front = scan.Grid.Neighbour(device.Ref.At, facing, piece.Grid);
-        var own = scan.LargeOf(device.Ref.At, piece.Grid);
-        var ahead = scan.LargeOf(front, piece.Grid);
+        Cell own, ahead;
+        if (piece.Grid == GridSize.Large)
+        {
+            own = device.Ref.At;
+            ahead = front;
+        }
+        else
+        {
+            var bodyDirection = scan.BodyDirection(piece, device.Turn);
+            if (facing == bodyDirection.Opposite())
+                return;
+            var body = scan.BodyPoint(device.Ref.At, piece, device.Turn);
+            own = scan.LargeAt(SafetyScan.Moved(body, facing, 0.25f));
+            ahead = scan.LargeAt(SafetyScan.Moved(body, facing, 0.75f));
+        }
+
         var blockers = new List<StructureInfo>(1);
         Centre(scan, ahead, device, blockers);
         if (ahead != own)

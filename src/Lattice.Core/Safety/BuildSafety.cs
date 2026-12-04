@@ -261,7 +261,6 @@ internal static class Paint
     {
         if (!ColourOf(ghost) || !Where(scan, ghost).TryGet(out var placement) || !scan.Shape(placement).TryGet(out var shape))
             return;
-        var grid = shape.Piece.Grid;
         foreach (var spot in shape.Spots)
         {
             if (SafetyScan.IsFace(spot.Slot))
@@ -272,7 +271,7 @@ internal static class Paint
             }
             else
             {
-                Report(scan, ghost, scan.RoomAt(scan.LargeOf(spot.Cell, grid)));
+                Report(scan, ghost, scan.RoomAt(scan.BodyCell(spot.Cell, shape.Piece, placement.Turn)));
             }
         }
     }
@@ -314,7 +313,7 @@ internal static class Terrain
             return;
         foreach (var spot in shape.Spots)
         {
-            var large = scan.LargeOf(spot.Cell, shape.Piece.Grid);
+            var large = scan.BodyCell(spot.Cell, shape.Piece, placement.Turn);
             if (!scan.Facts.Terrain(large))
                 continue;
             scan.Warnings.Add(SafetyCodes.TerrainInTheWay, "ghost " + SafetyScan.Text(ghost.Id.Value),

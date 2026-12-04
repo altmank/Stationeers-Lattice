@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using Lattice.Api;
 using Lattice.Core.Board;
+using Lattice.Core.Catalogue;
 using Lattice.Core.Consequences;
 using Lattice.Core.Grid;
 using Lattice.Core.Ports;
@@ -115,8 +116,40 @@ internal sealed class SafetyScan
     /// <summary>The shape of a structure as it stands.</summary>
     public Option<PlacedShape> Shape(StructureInfo info) => Shape(new Placement(info.Ref.Piece, info.Ref.At, info.Turn));
 
-    /// <summary>The large cell holding a cell of the given grid.</summary>
-    public Cell LargeOf(Cell cell, GridSize size) => size == GridSize.Large ? cell : Grid.Snap(Grid.CentreOf(cell, size), GridSize.Large);
+    /// <summary>
+    /// The direction, in the world, a piece's body stands out from its anchor: its turned local +Z for a face-mounted
+    /// piece (out from the wall), else its turned local +Y (up from what it stands on).
+    /// </summary>
+    public Direction BodyDirection(PieceFacts piece, Turn turn) =>
+        Grid.Apply(turn, piece.Turning.Placement == PlacedBy.FaceMount ? Direction.ZPlus : Direction.YPlus);
+
+    /// <summary>The point moved along a world direction, in metres.</summary>
+    public static WorldPosition Moved(WorldPosition from, Direction direction, float metres)
+    {
+        var unit = direction.Unit();
+        return new WorldPosition(from.X + unit.X * metres, from.Y + unit.Y * metres, from.Z + unit.Z * metres);
+    }
+
+    /// <summary>The large cell holding a point.</summary>
+    public Cell LargeAt(WorldPosition point) => Grid.Snap(point, GridSize.Large);
+
+    /// <summary>
+    /// The point inside a piece's body for one of its cells: a large piece's cell centre; a small piece's cell centre moved
+    /// half a small cell along <see cref="BodyDirection"/>. A small piece's anchor lies on a large cell's face (on the wall
+    /// it is mounted on, on the floor it stands on), where rounding picks the cell behind the wall or under the floor.
+    /// </summary>
+    public WorldPosition BodyPoint(Cell cell, PieceFacts piece, Turn turn)
+    {
+        var centre = Grid.CentreOf(cell, piece.Grid);
+        return piece.Grid == GridSize.Large ? centre : Moved(centre, BodyDirection(piece, turn), SupportGeometry.Metres(piece.Grid) / 2f);
+    }
+
+    /// <summary>
+    /// The large cell a piece's body stands in, from one of its cells and the placement's turn. A small piece's anchor on a
+    /// face along any other axis than its body's keeps the usual rounding, as before: nothing here reaches that axis.
+    /// </summary>
+    public Cell BodyCell(Cell cell, PieceFacts piece, Turn turn) =>
+        piece.Grid == GridSize.Large ? cell : LargeAt(BodyPoint(cell, piece, turn));
 
     /// <summary>The room a large cell is in, as the world reads it; none outside.</summary>
     public Option<RoomInfo> RoomAt(Cell large) =>

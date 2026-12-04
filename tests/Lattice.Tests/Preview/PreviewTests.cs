@@ -227,7 +227,9 @@ public sealed class PreviewPromiseTests
     {
         var bench = new PreviewBench();
         var cable = bench.Runs.Real("StructureCableStraight", At(0, 0, 0));
-        var large = bench.Runs.Grid.Snap(bench.Runs.Grid.CentreOf(At(0, 0, 0), GridSize.Small), GridSize.Large);
+        // A small piece is in the large cell its body stands in: its centre half a small cell up.
+        var centre = bench.Runs.Grid.CentreOf(At(0, 0, 0), GridSize.Small);
+        var large = bench.Runs.Grid.Snap(centre with { Y = centre.Y + 0.25f }, GridSize.Large);
         bench.Runs.World.SetRoom(new RoomInfo(new RoomRef(7), ValueList.Of(large), true, Option<ValueList<GasHeld>>.None));
         bench.Start();
         var paint = new Command.Place(ValueList.Of(TestBoard.Draft(new Intent.FinishOnly(cable, SafetyBench.Colour))));

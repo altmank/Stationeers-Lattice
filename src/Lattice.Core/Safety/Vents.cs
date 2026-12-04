@@ -43,7 +43,7 @@ internal static class Vents
                 || !scan.Piece(placement.Piece).TryGet(out var piece))
                 return true;
             var vent = scan.Models.Piece(SupportWorld.AssumedInfo(ghost.Id, placement), piece);
-            follow = new Follow(vent, scan.RoomAt(scan.LargeOf(placement.At, piece.Grid)));
+            follow = new Follow(vent, scan.RoomAt(scan.BodyCell(placement.At, piece, placement.Turn)));
         }
 
         if (!follow.Walk(scan, ref reads))
