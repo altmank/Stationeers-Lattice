@@ -13,11 +13,12 @@ namespace Lattice.Core.Catalogue;
 /// its display name (a spray can with its colour and acts per can, <c>paint=</c> and <c>acts=</c>; a labeller with
 /// <c>labeller=yes</c>), then every piece that
 /// mapped, once, under the kit its first build step uses (its other kits after <c>also=</c>), then the pieces no kit
-/// places, with their display names, build steps, ends, footprint, ratings, support group, family, face placement and
-/// look. Display names, item lines, family, face placement, look, and an end's game index (<c>index=</c>) and kind name
-/// (<c>game=</c>) are optional: a file without them reads names as prefab names, no items but the kits, family
-/// <c>other</c>, every piece placed
-/// in a cell, no look, and each end numbered by its place among its piece's ends. Comments at the top say it came from the game, how long the load took, and what was left out.
+/// places, with their display names, build steps, ends, footprint, ratings, support group, frame need, family, face
+/// placement and look. Display names, item lines, family, face placement, look, the frame need (<c>frame=none</c> on the
+/// piece line, <c>frame-cell</c> lines), and an end's game index (<c>index=</c>) and kind name (<c>game=</c>) are
+/// optional: a file without them reads names as prefab names, no items but the kits, family <c>other</c>, every piece
+/// placed in a cell, a frame asked under the piece's own cell, no look, and each end numbered by its place among its
+/// piece's ends. Comments at the top say it came from the game, how long the load took, and what was left out.
 /// </summary>
 internal static class CatalogueDataFile
 {
@@ -120,6 +121,8 @@ internal static class CatalogueDataFile
             writer.Write(" name=" + CatalogueText.Name(listed.Name));
         if (facts.SupportGroup.TryGet(out var support))
             writer.Write(" support=" + support.Value);
+        if (facts.Frame is FrameNeed.NotAsked)
+            writer.Write(" frame=none");
         if (facts.Pipe.TryGet(out var pipeContent))
             writer.Write(" pipe=" + CatalogueText.Pipe(pipeContent));
         if (facts.Opening.TryGet(out var opening))
@@ -173,6 +176,9 @@ internal static class CatalogueDataFile
 
         foreach (var cell in facts.Footprint)
             writer.Write("  cell " + Number(cell.At.X) + " " + Number(cell.At.Y) + " " + Number(cell.At.Z) + " " + CatalogueText.Slot(cell.Slot) + "\n");
+        if (facts.Frame is FrameNeed.UnderAnyCell frame)
+            foreach (var cell in frame.Cells)
+                writer.Write("  frame-cell " + Number(cell.X) + " " + Number(cell.Y) + " " + Number(cell.Z) + "\n");
         if (facts.Collision != SmallCollision.None)
             writer.Write("  collision " + Number((int)facts.Collision) + "\n");
         if (facts.Face.TryGet(out var faceFacts))

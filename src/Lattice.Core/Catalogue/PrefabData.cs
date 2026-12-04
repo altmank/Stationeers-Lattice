@@ -165,6 +165,13 @@ internal sealed record PrefabData(
     /// <c>Structure.AllowedRotations</c>, <c>IMounted</c>); the game's defaults when the source did not read them.
     /// </summary>
     public TurnLimits Turning { get; init; } = TurnLimits.Free;
+
+    /// <summary>
+    /// What the game asks of the cells below the piece: none when the prefab's own flag asks no frame
+    /// (<c>Stairs.RequiresFrame</c>, <c>SmallGrid.RequiresFrame</c> of a <c>HeatExchangerBase</c>); a stairs' cells
+    /// (<c>GridBounds</c>) when it asks one; its own cell for every other piece and when the source did not read it.
+    /// </summary>
+    public FrameNeed Frame { get; init; } = FrameNeed.OwnCell;
 }
 
 /// <summary>

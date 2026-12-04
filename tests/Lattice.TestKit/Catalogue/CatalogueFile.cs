@@ -16,11 +16,12 @@ namespace Lattice.TestKit.Catalogue;
 /// broken-tools &lt;Item&gt;,...                                              the tools that take a broken structure apart; at most once
 /// kit &lt;KitName&gt; kind=single|multi|merge [name=&lt;text&gt;] options=&lt;PrefabName&gt;,...   every option in scroll order; at most once per kit
 /// item &lt;ItemName&gt; [name=&lt;text&gt;] [paint=&lt;colour&gt; acts=&lt;n&gt;] [labeller=yes]   an item prefab (kit, tool, ingot, ...) and its display name; a spray can with its colour index and acts per full can; a labeller; at most once per item
-/// piece &lt;PrefabName&gt; [kit=&lt;KitName&gt; option=&lt;n&gt; [also=&lt;KitName&gt;:&lt;n&gt;,...]] grid=small|large [name=&lt;text&gt;] [support=&lt;group&gt;] [pipe=gas|liquid|any] [opening=door|window] [merge=&lt;Item&gt;] [keeps=air,heat,life] [supplies=yes] [control=&lt;direction&gt;] [vents=yes] [family=&lt;key&gt;] [place=face|face-mount] [snap=&lt;sx&gt;,&lt;sy&gt;,&lt;sz&gt;/&lt;ox&gt;,&lt;oy&gt;,&lt;oz&gt;] [turning=grid|face|face-mount/&lt;axes xyz|none&gt;/&lt;faces wcf|none&gt;[/mounted]]
+/// piece &lt;PrefabName&gt; [kit=&lt;KitName&gt; option=&lt;n&gt; [also=&lt;KitName&gt;:&lt;n&gt;,...]] grid=small|large [name=&lt;text&gt;] [support=&lt;group&gt;] [frame=none] [pipe=gas|liquid|any] [opening=door|window] [merge=&lt;Item&gt;] [keeps=air,heat,life] [supplies=yes] [control=&lt;direction&gt;] [vents=yes] [family=&lt;key&gt;] [place=face|face-mount] [snap=&lt;sx&gt;,&lt;sy&gt;,&lt;sz&gt;/&lt;ox&gt;,&lt;oy&gt;,&lt;oz&gt;] [turning=grid|face|face-mount/&lt;axes xyz|none&gt;/&lt;faces wcf|none&gt;[/mounted]]
 ///   step [entry=&lt;Item&gt;] [material=&lt;Item&gt;*&lt;n&gt;] [exit=&lt;Item&gt;] air=yes|no [gravity=yes|no]   one per build step, in order
 ///   end &lt;x&gt; &lt;y&gt; &lt;z&gt; x+|x-|y+|y-|z+|z- &lt;kinds&gt; [reach=&lt;mm&gt;] [role=input|input2|output|output2|waste] [index=&lt;n&gt;] [game=&lt;text&gt;]   index: in the game's OpenEnds; game: its ConnectionType name
 ///   cell &lt;x&gt; &lt;y&gt; &lt;z&gt; centre|face-x+|..|face-z-|cable|pipe|chute|device|rail|other  a footprint cell
 ///   collision &lt;n&gt;                                                       small-grid collision class bits
+///   frame-cell &lt;dx&gt; &lt;dy&gt; &lt;dz&gt;                                         a cell a frame below holds the piece from, whole cells from its anchor, unturned; not with frame=none
 ///   block &lt;x&gt; &lt;y&gt; &lt;z&gt;                                                 a face piece's blocking point, decimetres from its position, unturned
 ///   centre &lt;x&gt; &lt;y&gt; &lt;z&gt;                                                a face piece's bounds centre, metres from its position, unturned; at most once
 ///   rating [cable=&lt;W&gt;] [pipe=&lt;kPa&gt;] [face=&lt;kPa&gt;]
@@ -33,7 +34,9 @@ namespace Lattice.TestKit.Catalogue;
 /// the display name, escaped (<see cref="CatalogueText.Name"/>); without it the prefab name stands in. Kinds are comma-separated:
 /// gas, power, data, chute, elevator, liquid, landing-pad, launch-pad, rail, or <c>mod:&lt;GameTypeName&gt;:&lt;bits&gt;</c>
 /// (<see cref="CatalogueText"/>). A support group is one of Lattice's (<c>lattice.support.frame-below</c>) or a mod's
-/// (<c>owner/name</c>). Names are prefab names; keys are their prefab hashes (<see cref="PrefabHash"/>). An end gives
+/// (<c>owner/name</c>). <c>frame=none</c> is a piece whose prefab asks no frame below: a frame-below group then reads as
+/// none (<see cref="SupportGroups.WithFrame"/>). <c>frame-cell</c> lines are the cells any one of which a frame below
+/// holds the piece from; without them, and without <c>frame=none</c>, a frame is asked under the piece's own cell. Names are prefab names; keys are their prefab hashes (<see cref="PrefabHash"/>). An end gives
 /// the offset in decimetres of the cell it leaves the piece from (relative to the piece's own cell, unturned) and its
 /// outward direction; <c>place=</c> marks a piece the game puts on a face, whose <c>block</c> and <c>centre</c> lines
 /// say which cells and slots it takes (<see cref="FaceFacts"/>; no <c>centre</c> line is the origin); two pieces connect when each has an end sharing a kind in its own cell pointing at the other's
@@ -85,6 +88,7 @@ internal static class CatalogueFile
                 "rating" => draft is null ? "rating before any piece" : draft.SetRating(words),
                 "cell" => draft is null ? "cell before any piece" : draft.AddCell(words),
                 "collision" => draft is null ? "collision before any piece" : draft.SetCollision(words),
+                "frame-cell" => draft is null ? "frame-cell before any piece" : draft.AddFrameCell(words),
                 "block" => draft is null ? "block before any piece" : draft.AddBlock(words),
                 "centre" => draft is null ? "centre before any piece" : draft.SetCentre(words),
                 "look" => draft is null ? "look before any piece" : draft.SetLook(words),
@@ -227,6 +231,8 @@ internal static class CatalogueFile
                 writer.Write($" name={CatalogueText.Name(piece.DisplayName)}");
             if (f.SupportGroup.TryGet(out var support))
                 writer.Write($" support={support.Value}");
+            if (f.Frame is FrameNeed.NotAsked)
+                writer.Write(" frame=none");
             if (f.Pipe.TryGet(out var content))
                 writer.Write($" pipe={CatalogueText.Pipe(content)}");
             if (f.Opening.TryGet(out var opening))
@@ -269,6 +275,9 @@ internal static class CatalogueFile
                                  (end.GameName.TryGet(out var gameName) ? $" game={CatalogueText.Name(gameName)}" : ""));
             foreach (var cell in f.Footprint)
                 writer.WriteLine($"  cell {cell.At.X} {cell.At.Y} {cell.At.Z} {CatalogueText.Slot(cell.Slot)}");
+            if (f.Frame is FrameNeed.UnderAnyCell frameCells)
+                foreach (var cell in frameCells.Cells)
+                    writer.WriteLine($"  frame-cell {cell.X} {cell.Y} {cell.Z}");
             if (f.Collision != SmallCollision.None)
                 writer.WriteLine($"  collision {(int)f.Collision}");
             if (f.Face.TryGet(out var faceFacts))
@@ -339,6 +348,14 @@ internal static class CatalogueFile
             if (!SupportGroups.Parse(supportText).TryGet(out var rule))
                 return $"bad support '{supportText}'";
             supportGroup = Lattice.Api.Option.Some(rule);
+        }
+
+        var frameAsked = true;
+        if (fields.TryGetValue("frame", out var frameText))
+        {
+            if (frameText != "none")
+                return $"bad frame '{frameText}'";
+            frameAsked = false;
         }
 
         var pipeContent = Option<PipeContent>.None;
@@ -419,6 +436,7 @@ internal static class CatalogueFile
             Placement = placement,
             Snap = snap,
             Turning = turning,
+            FrameAsked = frameAsked,
         };
         return null;
     }
@@ -479,6 +497,22 @@ internal static class CatalogueFile
         public PieceSnap Snap { get; init; }
 
         public TurnLimits Turning { get; init; } = TurnLimits.Free;
+
+        public bool FrameAsked { get; init; } = true;
+
+        private readonly List<CellOffset> _frameCells = [];
+
+        public string? AddFrameCell(string[] words)
+        {
+            if (!FrameAsked)
+                return "frame-cell on a piece with frame=none";
+            if (words.Length != 4 || !int.TryParse(words[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var x) ||
+                !int.TryParse(words[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var y) ||
+                !int.TryParse(words[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out var z))
+                return "frame-cell needs dx dy dz in whole cells";
+            _frameCells.Add(new CellOffset(x, y, z));
+            return null;
+        }
 
         private readonly List<CellOffset> _points = [];
         private Vector? _centre;
@@ -652,6 +686,7 @@ internal static class CatalogueFile
             }
 
             var merge = mergeTool is null ? Option<MergeFacts>.None : Lattice.Api.Option.Some(new MergeFacts(Remember(mergeTool)));
+            var frame = FrameAsked ? FrameNeed.UnderAny(ValueList.From(_frameCells)) : FrameNeed.None;
 
             pieces.Add(new NamedPiece(
                 name,
@@ -663,8 +698,9 @@ internal static class CatalogueFile
                     ValueList.From(_steps),
                     ValueList.From(_ends),
                     _ratings,
-                    supportGroup)
+                    SupportGroups.WithFrame(supportGroup, frame))
                 {
+                    Frame = frame,
                     Footprint = ValueList.From(_cells),
                     Face = Placement is { } kind
                         ? Lattice.Api.Option.Some(new FaceFacts(kind, ValueList.From(_points), _centre ?? default))

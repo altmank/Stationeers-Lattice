@@ -14,10 +14,14 @@ internal static class SupportReasons
 }
 
 /// <summary>
-/// A frame half a grid below (<c>SmallGrid.HasFrameBelow</c>, decompile Assets.Scripts.Objects/SmallGrid.cs):
-/// a structure that allows mounting holds the large cell below the piece's centre, and the large cell 0.99 m in front
-/// of it is not blocked. A large-grid piece looks at the large cell below its own (<c>LargeElectrical</c>, census).
-/// The game's string: <c>PlacementRequiresFrame</c>.
+/// A frame below, as the piece's <see cref="PieceFacts.Frame"/> asks. A piece with frame cells (a stairs that asks a
+/// frame: <c>Stairs.CanConstruct</c>, decompile Assets.Scripts.Objects.Structures/Stairs.cs) is held when a structure
+/// that allows mounting stands in any one of them, each turned with the placement and moved one cell down along the
+/// piece's own up. Any other small piece: a frame half a grid below (<c>SmallGrid.HasFrameBelow</c>, decompile
+/// Assets.Scripts.Objects/SmallGrid.cs): a structure that allows mounting holds the large cell below the piece's centre,
+/// and the large cell 0.99 m in front of it is not blocked. Any other large piece looks at the large cell below its own
+/// (<c>LargeElectrical</c>, census). A piece whose prefab asks no frame takes no group, so this rule never sees it. The
+/// game's string: <c>PlacementRequiresFrame</c>.
 /// </summary>
 internal sealed class FrameBelowRule(SupportGeometry geometry) : ICensusRule
 {
@@ -43,7 +47,37 @@ internal sealed class FrameOrGroundRule(SupportGeometry geometry) : ICensusRule
 
 internal static class FrameBelow
 {
-    public static Judgement Find(SupportGeometry geometry, SupportCase @case, RuleId group)
+    public static Judgement Find(SupportGeometry geometry, SupportCase @case, RuleId group) =>
+        @case.Piece.Frame switch
+        {
+            FrameNeed.UnderAnyCell any => UnderAnyCell(geometry, @case, group, any.Cells),
+            FrameNeed.NotAsked => Judgement.Game,
+            _ => UnderOwnCell(geometry, @case, group),
+        };
+
+    // Stairs.CanConstruct: each cell's centre, turned, then one grid down along the piece's up, snapped to the large
+    // grid (GridBounds.GetLocalGrids); a holder in any one holds the piece.
+    private static Judgement UnderAnyCell(SupportGeometry geometry, SupportCase @case, RuleId group, ValueList<CellOffset> cells)
+    {
+        var (_, at, piece, _) = @case;
+        var metres = SupportGeometry.Metres(piece.Grid);
+        var centre = geometry.CentreOf(at, piece);
+        var unknown = false;
+        foreach (var cell in cells)
+        {
+            var turned = geometry.Grid.Apply(at.Turn, cell);
+            var point = new WorldPosition(centre.X + turned.X * metres, centre.Y + turned.Y * metres, centre.Z + turned.Z * metres);
+            var below = geometry.LargeCellAt(geometry.Along(point, at.Turn, Direction.YMinus, metres));
+            var held = HolderIn(geometry, @case, below, group);
+            if (held is Judgement.Supported)
+                return held;
+            unknown |= held is Judgement.AskGame;
+        }
+
+        return unknown ? Judgement.Game : new Judgement.Unsupported(SupportReasons.Needs(group, "PlacementRequiresFrame"));
+    }
+
+    private static Judgement UnderOwnCell(SupportGeometry geometry, SupportCase @case, RuleId group)
     {
         var (_, at, piece, _) = @case;
         Cell below;
@@ -61,6 +95,13 @@ internal static class FrameBelow
             below = geometry.LargeCellAt(geometry.Along(centre, at.Turn, Direction.YMinus, half));
         }
 
+        return HolderIn(geometry, @case, below, group);
+    }
+
+    // What holds the centre of the large cell: the first structure that allows mounting; the game's answer when a
+    // holder or its facts are not known; PlacementRequiresFrame when nothing there allows mounting.
+    private static Judgement HolderIn(SupportGeometry geometry, SupportCase @case, Cell below, RuleId group)
+    {
         if (!geometry.CentreHolders(@case, below).TryGet(out var holders))
             return Judgement.Game;
         foreach (var (info, _) in holders)

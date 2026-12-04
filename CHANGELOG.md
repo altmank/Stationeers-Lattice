@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Fixed: stairs that don't need a frame, stairwells resting on a frame under any part of them, and small direct heat exchangers can now be planned wherever the game lets you build them; Lattice used to refuse them, asking for a frame the game doesn't ask for.
+
 Changed: a multiplayer peer sending bad messages no longer fills the log: each problem is logged once, then at most every five minutes with a count.
 
 Changed: Lattice's warnings and errors now show as warnings and errors in the BepInEx log.

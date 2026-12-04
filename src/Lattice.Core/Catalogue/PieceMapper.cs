@@ -84,8 +84,9 @@ internal static class PieceMapper
                 prefab.CableWatts.Map(static w => new Watts(w)),
                 prefab.PipeKilopascals.Map(static p => new Kilopascals(p)),
                 prefab.MaxPressureDelta > 0 ? Option.Some(new Kilopascals(prefab.MaxPressureDelta)) : Option<Kilopascals>.None),
-            SupportGroups.Of(prefab.Types, prefab.RocketOnly))
+            SupportGroups.WithFrame(SupportGroups.Of(prefab.Types, prefab.RocketOnly), prefab.Frame))
         {
+            Frame = prefab.Frame,
             Pipe = prefab.Run == RunKind.Pipe ? prefab.PipeContent : Option<PipeContent>.None,
             Footprint = grid == GridSize.Small && prefab.SmallSlot.TryGet(out var slot)
                 ? SmallFootprint(prefab.SmallCells, slot)

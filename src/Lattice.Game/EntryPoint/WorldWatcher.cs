@@ -59,7 +59,7 @@ internal sealed class WorldWatcher : MonoBehaviour
         _networking = networking;
         _log = log;
         if (members.Missing(CatalogueManifest.Module).Count == 0)
-            _prefabs = MenuPrefabReads.Start();
+            _prefabs = MenuPrefabReads.Start(_log);
     }
 
     private void Update()
@@ -129,7 +129,7 @@ internal sealed class WorldWatcher : MonoBehaviour
 
         var listing = System.Diagnostics.Stopwatch.StartNew();
         var readBefore = MenuPrefabReads.Reads.Count;
-        var catalogue = GameCatalogue.Read(MenuPrefabReads.Reads);
+        var catalogue = GameCatalogue.Read(MenuPrefabReads.Reads, _log);
         catalogue.Complete();
         listing.Stop();
         var ports = new WorldPorts(catalogue, new CubeGrid(), modules, seat, Viewer(), new GameClock())

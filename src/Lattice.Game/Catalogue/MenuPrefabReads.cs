@@ -1,6 +1,7 @@
 using System;
 using Assets.Scripts.Objects;
 using Lattice.Core.Catalogue;
+using Lattice.Core.Logging;
 using Lattice.Core.Slices;
 
 namespace Lattice.Game.Catalogue;
@@ -16,21 +17,20 @@ internal sealed class MenuPrefabReads
 
     private static readonly StopwatchClock Clock = new();
 
+    private readonly LogSink _log;
     private GamePrefabSource? _source;
     private bool _loaded;
     private bool _done;
 
-    private MenuPrefabReads()
-    {
-    }
+    private MenuPrefabReads(LogSink log) => _log = log;
 
     /// <summary>The structure prefabs' data read so far, for every world of the process.</summary>
     public static PrefabReads Reads { get; } = new();
 
     /// <summary>Starts reading once the game's prefabs are loaded (now, if they are).</summary>
-    public static MenuPrefabReads Start()
+    public static MenuPrefabReads Start(LogSink log)
     {
-        var reads = new MenuPrefabReads { _loaded = Prefab.AllPrefabs.Count > 0 };
+        var reads = new MenuPrefabReads(log) { _loaded = Prefab.AllPrefabs.Count > 0 };
         if (!reads._loaded)
             Prefab.OnPrefabsLoaded += reads.OnLoaded;
         return reads;
@@ -41,7 +41,7 @@ internal sealed class MenuPrefabReads
     {
         if (_done || !_loaded)
             return;
-        _source ??= new GamePrefabSource();
+        _source ??= new GamePrefabSource(_log);
         if (!Reads.ReadSome(_source, Clock, Slice))
             return;
         _done = true;

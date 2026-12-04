@@ -22,6 +22,7 @@ using Lattice.Core.Board;
 using Lattice.Core.EntryPoint;
 using Lattice.Core.Ports;
 using Lattice.Core.Support;
+using Lattice.Core.Logging;
 using Lattice.Game.Catalogue;
 using Lattice.Game.World;
 using UnityEngine;
@@ -197,7 +198,7 @@ internal static class SupportParityRun
     {
         private readonly GamePlacementCheck _game = new();
         private readonly CubeGrid _grid = new();
-        private readonly PrefabCatalogue _catalogue = new(new GamePrefabSource());
+        private readonly PrefabCatalogue _catalogue = new(new GamePrefabSource(LogSink.To(line)));
         private readonly List<string[]> _rows = [];
         private readonly Maker _maker = Maker.Create(LatticeIdentity.Mod, "support-parity")
             .Match(static m => m, static r => throw new InvalidOperationException(r.ToString()));
@@ -226,7 +227,7 @@ internal static class SupportParityRun
 
         public IEnumerator Prefabs(Area area)
         {
-            var source = new GamePrefabSource();
+            var source = new GamePrefabSource(LogSink.To(line));
             foreach (var key in source.Structures)
             {
                 if (Facts(key) is not { } piece || !InProbeGroups(piece) || Prefab.Find<Structure>(key.Hash) is not { } prefab)
@@ -480,7 +481,7 @@ internal static class SupportParityRun
 
         public IEnumerator Controls(Area area)
         {
-            var source = new GamePrefabSource();
+            var source = new GamePrefabSource(LogSink.To(line));
             foreach (var key in source.Structures)
             {
                 if (Facts(key) is not { } piece || Prefab.Find<Structure>(key.Hash) is not { } prefab)

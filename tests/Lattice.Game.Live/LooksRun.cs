@@ -7,6 +7,7 @@ using Lattice.Api;
 using Lattice.Core.Catalogue;
 using Lattice.Core.EntryPoint;
 using Lattice.Core.Ports;
+using Lattice.Core.Logging;
 using Lattice.Game.Catalogue;
 using Lattice.Game.Looks;
 using UnityEngine;
@@ -37,7 +38,7 @@ internal static class LooksRun
             yield break;
         }
 
-        var source = new GamePrefabSource();
+        var source = new GamePrefabSource(LogSink.To(line));
         var catalogue = new PrefabCatalogue(source);
         var meshes = new PieceMeshes();
         var families = new SortedDictionary<string, int>(StringComparer.Ordinal);

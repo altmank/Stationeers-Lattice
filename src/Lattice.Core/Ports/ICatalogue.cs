@@ -228,6 +228,39 @@ internal sealed record SupportFacts(bool AllowsMounting, bool BlocksGrid, bool R
 }
 
 /// <summary>
+/// What the game asks of the cells below a piece of the frame-below group: nothing, a frame under its own cell, or a frame
+/// under any one of its cells. <see cref="UnderAnyCell"/> is the game's <c>Stairs.CanConstruct</c> (decompile
+/// <c>Assets.Scripts.Objects.Structures/Stairs.cs</c>): each of the prefab's <c>GridBounds</c> cells, turned with the
+/// placement and moved one cell down along the piece's own up, and a structure that allows mounting in any of them holds
+/// it. <see cref="None"/> is a prefab whose own flag asks no frame (<c>Stairs.RequiresFrame</c>,
+/// <c>SmallGrid.RequiresFrame</c>); <see cref="OwnCell"/> is every other piece, and what a source that did not read the
+/// flag gives.
+/// </summary>
+internal abstract record FrameNeed
+{
+    private FrameNeed() { }
+
+    /// <summary>The game asks no frame below the piece.</summary>
+    public sealed record NotAsked : FrameNeed;
+
+    /// <summary>A frame below the piece's own cell.</summary>
+    public sealed record UnderOwnCell : FrameNeed;
+
+    /// <summary>A frame below any one of these cells.</summary>
+    /// <param name="Cells">Whole cells of the piece's grid from its anchor, at turn 0; never empty.</param>
+    public sealed record UnderAnyCell(ValueList<CellOffset> Cells) : FrameNeed;
+
+    /// <summary>The game asks no frame below the piece.</summary>
+    public static FrameNeed None { get; } = new NotAsked();
+
+    /// <summary>A frame below the piece's own cell: the need of a piece whose source read no other.</summary>
+    public static FrameNeed OwnCell { get; } = new UnderOwnCell();
+
+    /// <summary>A frame below any one of <paramref name="cells"/>; the own cell alone when there are none.</summary>
+    public static FrameNeed UnderAny(ValueList<CellOffset> cells) => cells.Count == 0 ? OwnCell : new UnderAnyCell(cells);
+}
+
+/// <summary>
 /// How a piece merges: a kit of its own placed on a piece of that kit in its cell, with <see cref="OffhandTool"/> in the
 /// other hand, replaces the standing piece with the one whose ends cover both, charging the kit cost difference
 /// (<c>MultiMergeConstructor.Construct</c>, <c>Cable.CanReplace</c>, <c>Piping.CanReplace</c>).
@@ -267,6 +300,9 @@ internal sealed record PieceFacts(
     public Option<PipeContent> Pipe { get; init; }
 
     public Option<SupportFacts> Support { get; init; }
+
+    /// <summary>What the game asks of the cells below the piece; the frame-below group's rule reads it.</summary>
+    public FrameNeed Frame { get; init; } = FrameNeed.OwnCell;
 
     /// <summary>A door or a window, found by the piece's type so a modded subclass is the same; none for anything else.</summary>
     public Option<OpeningKind> Opening { get; init; }

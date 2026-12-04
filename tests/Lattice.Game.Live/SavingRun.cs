@@ -11,6 +11,7 @@ using Lattice.Core.Grid;
 using Lattice.Core.Ports;
 using Lattice.Core.Saving;
 using Lattice.Core.Slices;
+using Lattice.Core.Logging;
 using Lattice.Game.Catalogue;
 using Lattice.Game.Saving;
 using UnityEngine;
@@ -43,7 +44,7 @@ internal static class SavingRun
         foreach (var plan in report.Hidden)
             line($"saving: hidden plan {plan.Value}");
         var board = new GhostBoard(
-            new Shapes(GameCatalogue.Read(), new CubeGrid()),
+            new Shapes(GameCatalogue.Read(LogSink.To(line)), new CubeGrid()),
             new Clock(),
             new AccessPolicies(),
             new PlanSizeLimit(),

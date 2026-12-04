@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Lattice.Api;
+using Lattice.Core.Ports;
 
 namespace Lattice.Core.Catalogue;
 
@@ -11,7 +12,10 @@ namespace Lattice.Core.Catalogue;
 /// </summary>
 internal static class SupportGroups
 {
-    /// <summary>A frame (a structure with <c>AllowMounting</c>) half a grid below.</summary>
+    /// <summary>
+    /// A frame (a structure with <c>AllowMounting</c>) below, when the piece's own prefab asks one: a stairs or a heat
+    /// exchanger whose flag asks none takes no group (<see cref="WithFrame"/>).
+    /// </summary>
     public static readonly RuleId FrameBelow = RuleId.Known("lattice.support.frame-below");
 
     /// <summary>A frame or solid ground below (<c>Flag</c>).</summary>
@@ -105,6 +109,14 @@ internal static class SupportGroups
 
         return rocketOnly ? Option.Some(InRocket) : Option<RuleId>.None;
     }
+
+    /// <summary>
+    /// The group a piece takes once its own frame flag is read: a frame-below piece whose prefab asks no frame
+    /// (<see cref="FrameNeed.NotAsked"/>; <c>Stairs.CanConstruct</c>, <c>HeatExchangerBase.CanConstruct</c>) takes none,
+    /// and the game's own check answers for it; every other group stays.
+    /// </summary>
+    public static Option<RuleId> WithFrame(Option<RuleId> group, FrameNeed frame) =>
+        frame is FrameNeed.NotAsked && group.TryGet(out var found) && found == FrameBelow ? Option<RuleId>.None : group;
 
     /// <summary>Reads a group as written: one of Lattice's above, or a mod's own rule id (<c>owner/name</c>).</summary>
     public static Result<RuleId, Reason> Parse(string text)
