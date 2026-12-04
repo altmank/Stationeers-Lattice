@@ -34,6 +34,9 @@ namespace Lattice.Game.EntryPoint;
 /// catalogue's members, so a world's catalogue is mostly read before the world starts; the world's start reads what is
 /// left and freezes the catalogue before Lattice's worker can ask it.
 /// </para>
+/// <para>
+/// The catalogue export, when asked, starts from <see cref="Prepare"/>, so it runs at the menu.
+/// </para>
 /// </summary>
 internal sealed class WorldWatcher : MonoBehaviour
 {
@@ -43,7 +46,6 @@ internal sealed class WorldWatcher : MonoBehaviour
     private CachedGameMembers _members = null!;
     private LogSink _log = LogSink.Silent;
     private bool _networking;
-    private bool _exportAsked;
     private bool _inWorld;
     private LatticeWorld? _world;
     private WorldBridge? _bridge;
@@ -60,6 +62,7 @@ internal sealed class WorldWatcher : MonoBehaviour
         _log = log;
         if (members.Missing(CatalogueManifest.Module).Count == 0)
             _prefabs = MenuPrefabReads.Start(_log);
+        CatalogueExport.RunIfAsked(_log);
     }
 
     private void Update()
@@ -98,12 +101,6 @@ internal sealed class WorldWatcher : MonoBehaviour
 
     private void StartWorld()
     {
-        if (!_exportAsked)
-        {
-            _exportAsked = true;
-            CatalogueExport.RunIfAsked(_log);
-        }
-
         try
         {
             Open();
