@@ -373,7 +373,7 @@ internal static class GasEffects
             if (!SafetyScan.Put(ghost).TryGet(out var put) || !scan.Piece(put.Piece).TryGet(out var piece) || !piece.Vents)
                 continue;
             var vent = scan.Models.Piece(SupportWorld.AssumedInfo(ghost.Id, put), piece);
-            var room = scan.World.RoomAt(scan.LargeOf(put.At, piece.Grid));
+            var room = scan.World.RoomAt(scan.BodyCell(put.At, piece, put.Turn));
             foreach (var network in Vents.Joined(scan, vent))
                 if (scan.World.Network(network).TryGet(out var info) && info.Contents.TryGet(out var contents)
                     && info.Temperature.TryGet(out var kelvin) && Oxidisers.Total(contents) > 0.0)
@@ -407,7 +407,7 @@ internal static class GasEffects
                 }
                 else
                 {
-                    InRoom(scan, scan.LargeOf(spot.Cell, shape.Piece.Grid), rooms);
+                    InRoom(scan, scan.BodyCell(spot.Cell, shape.Piece, placement.Turn), rooms);
                 }
 
             foreach (var room in rooms)

@@ -2,6 +2,7 @@ using System.Linq;
 using Lattice.Api;
 using Lattice.Core.Ports;
 using Lattice.Core.Safety;
+using Lattice.TestKit;
 using static Lattice.Tests.Safety.SafetyBench;
 
 namespace Lattice.Tests.Safety;
@@ -560,5 +561,197 @@ public sealed class PaintAndTerrainWarningTests
         bench.Build("ModTruss", Large(1, 0, 0));
 
         Assert.Empty(bench.Check());
+    }
+}
+
+/// <summary>
+/// The large cell a small piece's body stands in, at both parities of a face on an even metre: a face at 12 m and one at
+/// 14 m (<c>Large(i)</c> is the cell centred 11 + 2i m), where rounding sends the anchor to different sides.
+/// </summary>
+public sealed class BodyCellWarningTests
+{
+    /// <summary>The turn that takes a piece's local +Z to world +X (<paramref name="toPlusX"/>) or -X.</summary>
+    private static Turn FacingX(SafetyBench bench, bool toPlusX)
+    {
+        var turn = TestKitIds.Must(Turn.Create(toPlusX ? 1 : 3));
+        Assert.Equal(toPlusX ? Direction.XPlus : Direction.XMinus, bench.Boards.Grid.Apply(turn, Direction.ZPlus));
+        return turn;
+    }
+
+    /// <summary>An anchor on the x+ face of large cell (i, 0, 0).</summary>
+    private static Cell OnFace(int i) => new(120 + 20 * i, 110, 110);
+
+    /// <summary>An anchor on the top face of the floor over large cell (0, j, 0).</summary>
+    private static Cell OnFloor(int j, int x = 0) => new(110 + 5 * x, 120 + 20 * j, 110);
+
+    private static SafetyBench Apc(bool toPlusX, out Turn turn)
+    {
+        var bench = new SafetyBench();
+        bench.Facts.Controls[bench.Key("ModApc")] = Direction.ZPlus;
+        turn = FacingX(bench, toPlusX);
+        return bench;
+    }
+
+    private static SafetyBench FloorDevice(Direction controls)
+    {
+        var bench = new SafetyBench();
+        bench.Facts.Controls[bench.Key("ModScrubber")] = controls;
+        return bench;
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    public void A_wall_mounted_device_with_its_controls_out_is_reachable_at_every_position(int i, bool toPlusX)
+    {
+        var bench = Apc(toPlusX, out var turn);
+        bench.Real("ModPanel", Large(i, 0, 0));
+        bench.Build("ModApc", OnFace(i), turn: turn);
+
+        Assert.Empty(bench.Check());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void A_frame_in_front_of_a_wall_mounted_device_makes_its_controls_unreachable_at_every_position(int i)
+    {
+        var bench = Apc(true, out var turn);
+        bench.Real("ModPanel", Large(i, 0, 0));
+        var truss = bench.Real("ModTruss", Large(i + 1, 0, 0));
+        var device = bench.Build("ModApc", OnFace(i), turn: turn);
+
+        var warning = bench.Single(SafetyCodes.ControlsUnreachable);
+
+        Assert.Equal(ValueList.Of(device), warning.Ghosts);
+        Assert.Equal(truss.Id.Value.ToString(), warning.Why.Facts["blocked-by"]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void A_frame_in_front_of_a_device_mounted_the_other_way_makes_its_controls_unreachable(int i)
+    {
+        var bench = Apc(false, out var turn);
+        bench.Real("ModPanel", Large(i, 0, 0));
+        var truss = bench.Real("ModTruss", Large(i, 0, 0));
+        bench.Build("ModApc", OnFace(i), turn: turn);
+
+        Assert.Equal(truss.Id.Value.ToString(), bench.Single(SafetyCodes.ControlsUnreachable).Why.Facts["blocked-by"]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void A_floor_device_with_a_frame_under_the_floor_and_clear_in_front_is_reachable(int j)
+    {
+        var bench = FloorDevice(Direction.XPlus);
+        bench.Real("ModTruss", Large(0, j, 0));
+        bench.Build("ModScrubber", OnFloor(j));
+
+        Assert.Empty(bench.Check());
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 0)]
+    [InlineData(0, 1)]
+    [InlineData(1, 1)]
+    public void A_floor_device_with_a_frame_ahead_at_its_height_is_unreachable(int j, int x)
+    {
+        var bench = FloorDevice(Direction.XPlus);
+        var truss = bench.Real("ModTruss", Large(x, j + 1, 0));
+        bench.Build("ModScrubber", OnFloor(j, x), turn: default);
+
+        Assert.Equal(truss.Id.Value.ToString(), bench.Single(SafetyCodes.ControlsUnreachable).Why.Facts["blocked-by"]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void A_floor_device_whose_controls_face_the_floor_is_not_checked(int j)
+    {
+        var bench = FloorDevice(Direction.YMinus);
+        bench.Real("ModTruss", Large(0, j, 0));
+        bench.Build("ModScrubber", OnFloor(j));
+
+        Assert.Empty(bench.Check());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Painting_a_floor_device_names_the_room_above_the_floor(int j)
+    {
+        var bench = new SafetyBench();
+        var room = bench.Room(Holding("nitrogen", 100), Large(0, j + 1, 0));
+        var device = bench.Build("ModScrubber", OnFloor(j), Option.Some(Colour));
+
+        var warning = bench.Single(SafetyCodes.PaintIndoors);
+
+        Assert.Equal(ValueList.Of(device), warning.Ghosts);
+        Assert.Equal(room.Value.ToString(), warning.Why.Facts["room"]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Terrain_under_the_floor_is_not_in_the_way_of_a_floor_device(int j)
+    {
+        var bench = new SafetyBench();
+        bench.Facts.TerrainCells.Add(Large(0, j, 0));
+        bench.Build("ModScrubber", OnFloor(j));
+
+        Assert.Empty(bench.Check());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Terrain_in_the_cell_a_floor_device_stands_in_warns(int j)
+    {
+        var bench = new SafetyBench();
+        bench.Facts.TerrainCells.Add(Large(0, j + 1, 0));
+        var device = bench.Build("ModScrubber", OnFloor(j));
+
+        var warning = bench.Single(SafetyCodes.TerrainInTheWay);
+
+        Assert.Equal(ValueList.Of(device), warning.Ghosts);
+        Assert.Equal(SafetyScan.Text(Large(0, j + 1, 0)), warning.Why.Facts["cell"]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void A_vent_standing_on_a_floor_follows_the_room_above_it(int j)
+    {
+        var bench = new SafetyBench();
+        var tube = bench.Real("ModTube", OnFloor(j, 0));
+        bench.Real("ModTube", OnFloor(j, -1));
+        bench.Facts.Venting.Add(bench.Key("ModVent"));
+        bench.World.SetNetworkGas(bench.NetworkOf(tube), new Litres(20), Holding("nitrogen", 50));
+        var room = bench.Room(Holding("nitrogen", 100), Large(0, j + 1, 0));
+        var vent = bench.Build("ModVent", OnFloor(j, 1));
+
+        var warning = bench.Single(SafetyCodes.GasIndoors);
+
+        Assert.Equal(ValueList.Of(vent), warning.Ghosts);
+        Assert.Equal(room.Value.ToString(), warning.Why.Facts["room"]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void A_large_piece_is_read_in_its_own_cell_at_every_position(int j)
+    {
+        var bench = new SafetyBench();
+        var room = bench.Room(Holding("nitrogen", 100), Large(0, j, 0));
+        bench.Facts.TerrainCells.Add(Large(0, j, 0));
+        bench.Build("ModTruss", Large(0, j, 0), Option.Some(Colour));
+
+        Assert.Equal(room.Value.ToString(), bench.Single(SafetyCodes.PaintIndoors).Why.Facts["room"]);
+        Assert.Equal(SafetyScan.Text(Large(0, j, 0)), bench.Single(SafetyCodes.TerrainInTheWay).Why.Facts["cell"]);
     }
 }

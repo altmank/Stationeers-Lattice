@@ -220,3 +220,41 @@ public sealed class GasEffectTests
         Assert.Equal(2 * GasEffects.PerSpray.Value, pollutes.Amount.Value, 9);
     }
 }
+
+/// <summary>A small piece standing on a floor on an even metre is read in the room above it, at both parities.</summary>
+public sealed class FloorStandingEffectTests
+{
+    private static Cell OnFloor(int j, int x = 0) => new(110 + 5 * x, 120 + 20 * j, 110);
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void A_vent_on_a_floor_releases_into_the_room_above(int j)
+    {
+        var bench = new EffectsBench();
+        var tube = bench.Real("ModTube", OnFloor(j, 0));
+        var network = bench.NetworkOf(tube);
+        bench.Fake.SetNetworkGas(network, new Litres(20), Holding("oxygen", 50));
+        bench.World.Heat[network] = new Kelvin(300);
+        var room = bench.Room(Large(0, j + 1, 0));
+        bench.Build("ModVent", OnFloor(j, 1));
+
+        var release = Assert.IsType<GasEffect.Releases>(Assert.Single(bench.Effects().Gas));
+
+        Assert.Equal(Option.Some(room), release.Into);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Painting_a_piece_on_a_floor_pollutes_the_room_above(int j)
+    {
+        var bench = new EffectsBench();
+        var room = bench.Room(Large(0, j + 1, 0));
+        bench.Paint(bench.Real("ModWire", OnFloor(j)));
+
+        var pollutes = Assert.IsType<GasEffect.Pollutes>(Assert.Single(bench.Effects().Gas));
+
+        Assert.Equal(room, pollutes.Room);
+    }
+}
