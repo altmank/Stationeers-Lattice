@@ -97,7 +97,8 @@ public sealed class SafetyFactsReaderTests
     [Theory]
     [InlineData(0.0, 0.0, 0.0, "none")]
     [InlineData(-0.6, 0.1, 0.0, "x-")]
-    [InlineData(0.0, -0.4, 0.1, "y-")]
+    [InlineData(0.0, 0.4, 0.1, "y+")]
+    [InlineData(0.0, -0.4, 0.1, "none")]
     public void One_control_names_the_side_it_sits_on_and_one_at_the_pivot_names_none(double x, double y, double z, string expected)
     {
         var facts = Map(Piece("ModButton", grid: 2) with { Controls = ValueList.From(new[] { new Vector(x, y, z) }) });

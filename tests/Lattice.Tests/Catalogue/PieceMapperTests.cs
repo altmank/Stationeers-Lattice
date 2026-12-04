@@ -17,6 +17,45 @@ public sealed class PieceMapperTests
 
     private static PieceFacts Map(PrefabData prefab) => Ok(PieceMapper.Map(prefab, ValueList.Of(new KitPlace(SomeKit, First))));
 
+    private const int FaceMountPlacement = 2;
+
+    private static string ControlSide(PrefabData prefab, params Vector[] points) =>
+        Map(prefab with { Controls = ValueList.From(points) }).ControlFace.Map(static d => CatalogueText.Direction(d)).Reduce("none");
+
+    private static readonly Vector Low = new(0.0, -0.5, 0.0);
+    private static readonly Vector Front = new(0.0, 0.0, 0.5);
+    private static readonly Vector Back = new(0.0, 0.0, -0.5);
+    private static readonly Vector Right = new(0.5, 0.0, 0.0);
+    private static readonly Vector Left = new(-0.5, 0.0, 0.0);
+
+    [Fact]
+    public void A_floor_piece_with_low_and_front_controls_has_the_front_as_control_side() =>
+        Assert.Equal("z+", ControlSide(Piece("StructureFloorThing"), Low, Front));
+
+    [Fact]
+    public void A_floor_piece_whose_controls_all_sit_low_has_no_control_side() =>
+        Assert.Equal("none", ControlSide(Piece("StructureFloorThing"), Low, Low));
+
+    [Fact]
+    public void A_face_mounted_piece_ignores_controls_on_its_back() =>
+        Assert.Equal("z+", ControlSide(Piece("StructureWallThing") with { Placement = FaceMountPlacement }, Back, Back, Front));
+
+    [Fact]
+    public void A_face_mounted_piece_whose_controls_all_sit_on_its_back_has_no_control_side() =>
+        Assert.Equal("none", ControlSide(Piece("StructureWallThing") with { Placement = FaceMountPlacement }, Back, Back));
+
+    [Fact]
+    public void A_piece_whose_controls_all_sit_on_the_front_keeps_it() =>
+        Assert.Equal("z+", ControlSide(Piece("StructureFrontThing"), Front, Front));
+
+    [Fact]
+    public void A_piece_with_no_controls_has_no_control_side() =>
+        Assert.Equal("none", ControlSide(Piece("StructureBareThing")));
+
+    [Fact]
+    public void A_tie_between_two_sides_that_are_not_support_names_none() =>
+        Assert.Equal("none", ControlSide(Piece("StructureTieThing"), Right, Left));
+
     [Fact]
     public void Key_and_kits_are_the_ones_given()
     {
