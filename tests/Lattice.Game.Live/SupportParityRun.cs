@@ -139,7 +139,8 @@ internal sealed record Scenario(string Name, int TurnDegrees, Vector3 PieceAt, Q
 /// prefab and yaw that takes the frame cell's +X face) and on a frame alone, each at two spots whose mount face x differs in
 /// parity (hosts <c>wallmount-frame-p0</c>, <c>-p2</c>, <c>wallmount-wall-p0</c>, <c>-p2</c>: face x mod 4), and anything else
 /// on a frame's floor (hosts <c>floor-p0</c> and <c>floor-p2</c>: floor top y mod 4; the first turn also on a host 2 m higher); a game refusal that is a rule
-/// about where the piece may exist (not a "blocked by") is a skip line, not a record. A mount the game accepts at no cell the
+/// about where the piece may exist (not a "blocked by") is a skip line, not a record. A controls-blocked placement that game
+/// and Lattice both refuse with the same blocker (the blocker lies inside the device's footprint) is a skip line too. A mount the game accepts at no cell the
 /// piece's snap holds is a skip line too (<c>no accepted cell: &lt;game message&gt;</c>). Disagreement is the finding
 /// and is never a FAIL; FAIL is a fault of the run itself: a setup that does not spawn, a timeout, plan facts still pending,
 /// or the probe's own accepted placement refused by Lattice.
@@ -679,8 +680,22 @@ internal static class SupportParityRun
                     yield break;
                 var spawned = new List<Structure>();
                 var complete = true;
+                var wallRefused = false;
                 foreach (var setup in candidateHost)
                 {
+                    if (candidateHost.Count > 1 && Array.IndexOf(WallNames, setup.Prefab) >= 0)
+                    {
+                        // A wall beside the frame: the game must accept the wall itself before the device is asked about.
+                        yield return Frames(SettleFrames);
+                        var wallVerdict = AskGame(new Placement(new PrefabKey(Animator.StringToHash(setup.Prefab)), ToCell(setup.At), TurnOf(setup.Turn)));
+                        if (wallVerdict is not GameVerdict.Accepts)
+                        {
+                            say($"wall host {setup.Prefab} at {Text(setup.At)} yaw {setup.Turn.eulerAngles.y:0}: the game does not accept the wall beside the frame");
+                            wallRefused = true;
+                            break;
+                        }
+                    }
+
                     if (Scene.Spawn(setup.Prefab, setup.At, setup.Turn, int.MaxValue) is { } thing)
                         spawned.Add(thing);
                     else
@@ -689,6 +704,13 @@ internal static class SupportParityRun
                         complete = false;
                         break;
                     }
+                }
+
+                if (wallRefused)
+                {
+                    Destroy(spawned);
+                    yield return Frames(2);
+                    continue;
                 }
 
                 if (!complete)
@@ -726,8 +748,9 @@ internal static class SupportParityRun
             piece.Grid == GridSize.Small && piece.SupportGroup.TryGet(out var group) && group == SupportGroups.WallMount;
 
         // A small wall-mounted device on the +X face of a frame (CanMountOnWall: a blocked large cell behind the mount point, held
-        // by a structure or a face piece). Two hosts: the frame with a wall piece on it (every wall prefab, every yaw, the game
-        // picks the one it accepts) and the frame alone. The device stands in the small cell in front of the face, its control side
+        // by a structure or a face piece). Two hosts: the frame with a wall piece on it (every wall prefab, every yaw, at the
+        // frame centre or the +X face centre; the game must accept the wall beside the frame, and then
+        // the first wall the game lets the device mount on is kept) and the frame alone. The device stands in the small cell in front of the face, its control side
         // turned to +X, away from the face; the first turn and cell the game accepts is kept. None accepted is a skip with the
         // game's own message (NoMount).
         private IEnumerator ControlsOnWallMount(Structure prefab, PieceFacts piece, Area area)
@@ -791,10 +814,13 @@ internal static class SupportParityRun
             return
             [
                 .. WallNames.Where(n => Prefab.Find<Structure>(n) != null).SelectMany(name =>
-                    new[] { 0f, 90f, 180f, 270f }.Select(yaw => new List<Setup> { Frame(hostAt), new(name, hostAt, Quaternion.Euler(0f, yaw, 0f)) }))
+                    WallPositions(hostAt).SelectMany(at => new[] { 0f, 90f, 180f, 270f }.Select(yaw => new List<Setup> { Frame(hostAt), new(name, at, Quaternion.Euler(0f, yaw, 0f)) })))
                     .Where(hosts => WallTakesFace(hosts[1], hostAt)),
             ];
         }
+
+        // Where a wall on the frame cell's +X face may stand: the frame cell's centre, or the face's centre (1 m along +X).
+        private static Vector3[] WallPositions(Vector3 hostAt) => [hostAt, hostAt + Vector3.right];
 
         // One line per wall prefab and yaw: the faces of the frame cell the wall's Lattice shape takes, and the game's answer for the
         // device (first allowed turn) at each cell on the +X face with that wall and a frame standing. Says why no wall fits.
@@ -802,9 +828,9 @@ internal static class SupportParityRun
         {
             var candidates = WallMountCandidates(hostAt, piece, turn);
             foreach (var name in WallNames.Where(n => Prefab.Find<Structure>(n) != null))
-                foreach (var yaw in new[] { 0f, 90f, 180f, 270f })
+                foreach (var (wallAt, yaw) in WallPositions(hostAt).SelectMany(at => new[] { 0f, 90f, 180f, 270f }.Select(y => (at, y))))
                 {
-                    var wall = new Setup(name, hostAt, Quaternion.Euler(0f, yaw, 0f));
+                    var wall = new Setup(name, wallAt, Quaternion.Euler(0f, yaw, 0f));
                     var spawned = new List<Structure>();
                     foreach (var setup in new[] { Frame(hostAt), wall })
                         if (Scene.Spawn(setup.Prefab, setup.At, setup.Turn, int.MaxValue) is { } thing)
@@ -825,21 +851,28 @@ internal static class SupportParityRun
                     Destroy(spawned);
                     yield return Frames(2);
                     var faces = Enum.GetValues(typeof(Direction)).Cast<Direction>().Where(d => WallHoldsFace(wall, hostAt, d)).ToList();
-                    say($"wall-mount {prefab.name} wall p{parity} try {name} yaw {yaw:0}: shape takes faces [{string.Join(",", faces)}], game on the +X face: {answer}");
+                    say($"wall-mount {prefab.name} wall p{parity} try {name} at {Text(wallAt)} yaw {yaw:0}: shape takes faces [{string.Join(",", faces)}], game on the +X face: {answer}");
                 }
+        }
+
+        // The text after "blocked by" in a refusal; none when the message names no blocker.
+        private static string? BlockerOf(string message)
+        {
+            var at = message.IndexOf("blocked by", StringComparison.OrdinalIgnoreCase);
+            return at < 0 ? null : message.Substring(at + "blocked by".Length).Trim();
         }
 
         private bool WallHoldsFace(Setup wall, Vector3 hostAt, Direction toward)
         {
-            var placement = new Placement(new PrefabKey(Animator.StringToHash(wall.Prefab)), ToCell(hostAt), TurnOf(wall.Turn));
-            var face = Faces.Between(placement.At, toward, _grid);
+            var placement = new Placement(new PrefabKey(Animator.StringToHash(wall.Prefab)), ToCell(wall.At), TurnOf(wall.Turn));
+            var face = Faces.Between(ToCell(hostAt), toward, _grid);
             return new Shapes(_catalogue, _grid).Of(placement).Match(shape => shape.Spots.Any(face.Holds), static _ => false);
         }
 
         private bool WallTakesFace(Setup wall, Vector3 hostAt)
         {
-            var placement = new Placement(new PrefabKey(Animator.StringToHash(wall.Prefab)), ToCell(hostAt), TurnOf(wall.Turn));
-            var face = Faces.Between(placement.At, Direction.XPlus, _grid);
+            var placement = new Placement(new PrefabKey(Animator.StringToHash(wall.Prefab)), ToCell(wall.At), TurnOf(wall.Turn));
+            var face = Faces.Between(ToCell(hostAt), Direction.XPlus, _grid);
             return new Shapes(_catalogue, _grid).Of(placement).Match(shape => shape.Spots.Any(face.Holds), static _ => false);
         }
 
@@ -979,6 +1012,14 @@ internal static class SupportParityRun
                     // A rule about where the piece may exist at all, not a controls finding: no record.
                     if (_ruleSkipped.Add(prefab.name))
                         Skip($"{prefab.name} controls", $"game requires {ParityText.ForLog(rule.Message)}");
+                    yield break;
+                }
+
+                if (scenario == "controls-blocked" && game is GameVerdict.Refuses gameBlock && answer.Verdict is LatticeVerdict.Refuses latticeBlock
+                    && BlockerOf(gameBlock.Message) is { } gameBlocker
+                    && string.Equals(gameBlocker, BlockerOf(latticeBlock.Message), StringComparison.OrdinalIgnoreCase))
+                {
+                    Skip($"{prefab.name} controls-blocked {host}", $"blocker inside the device's footprint: {ParityText.ForLog(gameBlock.Message)}");
                     yield break;
                 }
 
