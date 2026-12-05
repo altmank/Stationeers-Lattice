@@ -18,7 +18,7 @@ Changed: the log says once, at load, which Lattice version started and whether s
 
 Changed: a cable, pipe or chute run drawn on a floor or wall (when the building tool says which) stays on it. It goes round something in its way when that adds no more than about 8 m (a little more if it saves corners), otherwise hops over it right there and comes back down; runs used to climb off the surface to save a corner and ride along a level up.
 
-Changed: a cable, pipe or chute that turns at a point you set has a corner there instead of a 3-way joint, and a point you set in front of an existing line's open end (or on a line) is refused with the "keep off lines" reason; it used to join the line silently with a 3-way.
+Changed: a cable, pipe or chute that turns at a point you set has a corner there instead of a 3-way joint, and a point you set in front of an existing line's open end (or on a line) is refused, because it would sit on a line; it used to join the line silently with a 3-way.
 
 Changed: a line started at the end of an existing one can carry straight on along it; it used to climb a level and drop back, and was wrongly reported as running along the line.
 
