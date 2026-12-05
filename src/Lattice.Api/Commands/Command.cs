@@ -385,6 +385,20 @@ public sealed record LayOptions(bool SinglePiecesOnly, bool MatchGrade)
     public static LayOptions Default { get; } = new(false, false);
 }
 
+/// <summary>
+/// The surface a route is drawn on (a floor, ceiling or wall): the cells whose coordinate along
+/// <paramref name="Facing"/>'s axis is <paramref name="At"/>. Added in 0.22.22.
+/// </summary>
+/// <param name="Facing">
+/// The way out of the surface toward the run: <see cref="SignedAxis.YPlus"/> for a floor, <see cref="SignedAxis.YMinus"/>
+/// for a ceiling, X or Z either way for a wall. Cells on the other side lie behind the surface.
+/// </param>
+/// <param name="At">
+/// The cells' coordinate along that axis (decimetres, as <see cref="Cell"/>): a cell coordinate on the kit's grid,
+/// usually the start's. One off the grid is refused, never rounded to a row.
+/// </param>
+public sealed record SurfacePlane(SignedAxis Facing, int At);
+
 /// <summary>A run found between two ends under the given toggles.</summary>
 /// <param name="Kit">The kit the run is laid from.</param>
 /// <param name="From">One end.</param>
@@ -433,9 +447,28 @@ public sealed record RouteRequest(KitKey Kit, Cell From, Cell To, RouteToggles T
     /// (fact <c>via</c>). A cell off the kit's grid is refused <see cref="ReasonCodes.InvalidValue"/> (<c>off-grid</c>,
     /// fact <c>via</c>, its index), and one equal to an end or to another of them is refused (<c>via-repeats</c>). A leg
     /// with no route refuses the command with the search's reason and fact <c>leg</c>: 0 from the start, the last
-    /// from the last via cell to the end. Added in contract 0.12.
+    /// from the last via cell to the end. Each via cell is judged by the toggles' cell rules (not collisions or frames)
+    /// before any search: one that breaks a rule refuses the command <see cref="ReasonCodes.RuleBroken"/> with facts
+    /// <c>cell</c>, <c>rule</c> and <c>via</c> (its index), never routed round. A later leg carries on with the heading
+    /// the leg before arrived with, so a turn at a via cell is one bend. Added in contract 0.12. Changed in 0.22.22: via
+    /// cells are judged, and a later leg starts with the heading the earlier one arrived with.
     /// </summary>
     public ValueList<Cell> Via { get; init; } = ValueList<Cell>.Empty;
+
+    /// <summary>
+    /// The surface the route is drawn on. With it, the route's cost is one weighted number: cells, two more for each
+    /// cell off the surface, eight more for each time it leaves the surface, and one more for each bend under
+    /// <see cref="RouteToggles.FewestBends"/> (open-air cells under <see cref="RouteToggles.HugFramesAndWalls"/> still
+    /// count one more). So the route keeps to the surface, goes round a block on it while that adds no more than about
+    /// 16 cells (8 m on the small grid, more or less by the bends saved under FewestBends), and otherwise hops over
+    /// right at the block; a raised end or via cell is reached by rising under it. A route whose ends are both on the
+    /// surface's side never enters a cell behind it (cause <c>behind-surface</c> in <c>stopped</c>); a route to an end
+    /// behind the surface may still pass through it. Among equal routes, steps along the surface come first. None (the
+    /// default): routes as before, with level steps before vertical ones among equal routes. A facing that is not a
+    /// direction (the default <see cref="SignedAxis"/>), or an <see cref="SurfacePlane.At"/> off the kit's grid, is
+    /// refused <see cref="ReasonCodes.InvalidValue"/> (fact <c>problem</c> = <c>surface</c>). Added in 0.22.22.
+    /// </summary>
+    public Option<SurfacePlane> Surface { get; init; }
 }
 
 /// <summary>One extra start of a route; <paramref name="Port"/> as <see cref="RouteRequest.FromPort"/>. Added in contract 0.9.</summary>
@@ -455,7 +488,10 @@ public enum FirstLeg
 
 /// <summary>What a route search must respect. Each toggle is independent.</summary>
 /// <param name="OnFrames">Only through cells with frames (built or planned).</param>
-/// <param name="FewestBends">Prefer fewer bends over a shorter run.</param>
+/// <param name="FewestBends">
+/// Prefer fewer bends over a shorter run. With a <see cref="RouteRequest.Surface"/>, a bend weighs one cell inside the
+/// route's one cost, and bends break ties. Changed in 0.22.22: with a surface, a bend weighs one cell.
+/// </param>
 /// <param name="KeepDoorsAndWindowsClear">Never in front of a door or window.</param>
 /// <param name="KeepPortsFree">Never across a device port.</param>
 /// <param name="NoBridging">Never join two networks (what <see cref="ReasonCodes.WouldBridge"/> reports).</param>
@@ -474,16 +510,21 @@ public sealed record RouteToggles(
 
     /// <summary>
     /// Cells beside no frame and no wall cost one more cell, so the route follows structure; a soft preference, unlike
-    /// <see cref="OnFrames"/>. Added in contract 0.9.
+    /// <see cref="OnFrames"/>. A cell counts as beside one when any 2 m large cell holding it has a frame or a face piece,
+    /// so every cell up to 2 m off a floor hugs it. It weighs in with a <see cref="RouteRequest.Surface"/> too, inside the
+    /// one cost. Added in contract 0.9.
     /// </summary>
     public bool HugFramesAndWalls { get; init; }
 
     /// <summary>
     /// The route joins existing lines only at its ends: it never enters a cell holding a run piece (cable, pipe or chute,
-    /// built or planned) whose ends the kit joins, nor a cell such a piece's end points into, other than its own ends,
-    /// its <see cref="RouteRequest.Via"/> cells and a branch's goal. A route that cannot keep off is refused
-    /// <see cref="ReasonCodes.NoRoute"/>, cause <c>along-line</c> in <c>stopped</c>. Device ports are
-    /// <see cref="KeepPortsFree"/>'s, not this toggle's. Added in contract 0.14.
+    /// built or planned) whose ends the kit joins, nor a cell such a piece's end points into, other than its own ends
+    /// and a branch's goal; a line's end standing in the route's own end does not refuse the cell straight on from it.
+    /// A <see cref="RouteRequest.Via"/> cell that breaks it is refused <see cref="ReasonCodes.RuleBroken"/>, not exempt.
+    /// A route that cannot keep off is refused <see cref="ReasonCodes.NoRoute"/>, cause <c>along-line</c> in
+    /// <c>stopped</c>. Device ports are <see cref="KeepPortsFree"/>'s, not this toggle's. Added in contract 0.14.
+    /// Changed in 0.22.22: a line's end in a route's own end no longer refuses the cell straight on, and via cells are no
+    /// longer exempt.
     /// </summary>
     public bool KeepOffLines { get; init; }
 }

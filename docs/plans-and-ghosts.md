@@ -237,8 +237,10 @@ the networks at every branch's start are the route's own, never a bridge.
 they are not bends: the route may run straight through one.
 
 - The route is searched leg by leg: from `From` to the first via cell, from each to the next, and from the last to
-  `To`. Each leg is the cheapest between its two cells under the toggles. A leg's two cells are entered as ends are, so
-  the toggles do not judge them, and with `OnFrames` a pin just off the frames is still reached.
+  `To`. Each leg is the cheapest between its two cells under the toggles. A leg's two cells are entered as ends are, and
+  with `OnFrames` a pin just off the frames is still reached. From Lattice 0.22.22 each via cell is judged by the
+  toggles' cell rules before any search (not collisions or frames): a pin that breaks one is refused, never routed
+  round. A later leg carries on with the heading the earlier one arrived with, so a turn at a pin is one bend.
 - A leg never enters an earlier leg's cells, `To` (but the last leg) or another leg's via cell, so the route never
   crosses itself. The legs are greedy: an earlier leg is not searched again to make room for a later one, so a pin can
   be boxed in. That answers `no-route` with fact `leg`.
@@ -251,27 +253,45 @@ they are not bends: the route may run straight through one.
 | `too-large`, facts `via` and `most` | More than 16 via cells. |
 | `invalid-value`, `problem=off-grid`, fact `via` | A via cell off the kit's grid; `via` is its index. |
 | `invalid-value`, `problem=via-repeats`, fact `via` | A via cell equal to `From`, `To` or an earlier via cell. |
+| `rule-broken`, facts `cell`, `rule`, `via` | From 0.22.22: a via cell breaks one of the toggles' cell rules, such as `along-line` for a pin a line's open end points into. |
 | `no-route`, `search-limit`, fact `leg` | A leg found no route: 0 from `From`, the last from the last via cell to `To`. `from`, `to`, `nearest` and `cells-left` are that leg's. A request without via cells has no `leg`. |
 
 A route or leg that finds no route says where it stopped and why. `nearest` is the reached cell closest to the far
 end: the cell to mark. `stopped` (from Lattice 0.12.1) lists, for each neighbour of `nearest` the route never reached
 and could not enter, `<direction>:<cause>` in direction order, such as `x+:opening,z-:outside-box`; it is empty when
 there is none. The causes are `collides`, `off-frame`, `opening`, `port`, `join`, `crosses` (an earlier leg, or an end
-or via cell not this leg's), `along-line` (from contract 0.14, with `KeepOffLines`) and `outside-box`; a later version
-may add more. `outside-box` means a bigger margin may help; the others mean moving an end or relaxing that toggle.
+or via cell not this leg's), `along-line` (from contract 0.14, with `KeepOffLines`), `behind-surface` (from 0.22.22,
+behind the request's `Surface`) and `outside-box`; a later version may add more. `outside-box` means a bigger margin may
+help; the others mean moving an end or relaxing that toggle.
+
+### Drawing on a surface
+
+`RouteRequest.Surface` (Lattice 0.22.22) is the floor, ceiling or wall a route is drawn on: `SurfacePlane(Facing, At)`,
+`Facing` the way out of the surface toward the run (`SignedAxis.YPlus` for a floor) and `At` the cells' coordinate on
+that axis, usually the start's. With it the route's cost is one weighted number: each cell, two more for each cell off
+the surface, eight more each time it leaves the surface, and one more for each bend under `FewestBends` (open-air cells
+under `HugFramesAndWalls` still count one more). So the route keeps to the surface, goes round a block on it while that
+adds no more than about 16 cells (8 m; a little more under `FewestBends` when going round saves bends), and otherwise hops over right at the block; a raised end or pin is reached by
+rising under it, or beside it when the cell under it is blocked. A route whose ends are both on the surface's side never
+enters a cell behind it; a route to an end behind it may still pass through. Among equal routes, steps along the surface
+come first; with no surface, level steps come before vertical ones. A facing that is no direction, or an `At` off the
+kit's grid (it is never rounded to a row), is refused `invalid-value`, `problem=surface`.
 
 ### Keeping off lines
 
 `RouteToggles.KeepOffLines` (contract 0.14, off by default) makes a route join existing lines only at its ends. A line
 is a run piece (a cable, pipe or chute: two or more ends, none of them a device port), built or planned, of any kit
 that shares a network kind with the route's kit. The route never enters a cell that holds a line piece or that a line
-piece's end points into, other than its own ends, its via cells and a branch's goal.
+piece's end points into, other than its own ends and a branch's goal; from 0.22.22 a line's end in the route's own end
+does not refuse the cell straight on from it, and a via cell that breaks the rule is refused, not exempt.
 
 - **An end on a line, or at a line's open end, joins it there**, as without the toggle. The route never steps from
-  that end along the line, so its start does not slide along an existing line.
+  that end back along the line, so its start does not slide along an existing line; from 0.22.22 it may carry straight
+  on from the line's end.
 - **A line across the way is gone round**, over or under, not crossed: two pieces of one kit in a cell always join.
   With the toggle off, the route runs along and across lines of its kit at no extra cost, as before.
-- **A via cell on a line merges there**, and the next leg leaves off the line.
+- **A via cell on a line, or one a line's open end points into, is refused** `rule-broken`, `rule=along-line`, fact
+  `via` (from 0.22.22; before, it merged with the line there). Turn the toggle off to join a line at a pin.
 - **Device ports are not lines**: a cell a port faces is `KeepPortsFree`'s to judge.
 - With `NoBridging` on as well, a cell on another network's line answers `join`; a line of the ends' own networks
   answers `along-line`.

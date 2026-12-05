@@ -67,6 +67,18 @@ public sealed class RunRulesTests
     }
 
     [Fact]
+    public void A_drawn_run_straight_on_from_a_lines_end_breaks_no_rule()
+    {
+        var bench = new RouteBench();
+        for (var x = 4; x <= 8; x++)
+            bench.Runs.Real("StructureCableStraight", At(x, 2, 2), bench.Sending(Direction.ZPlus, Direction.XPlus));
+
+        var plan = Plan(bench, Ruled(bench.Runs.Run(bench.Runs.Cable, At(8, 2, 2), At(14, 2, 2)), Off with { KeepOffLines = true }));
+
+        Assert.True(plan.FirstBreak.IsNone, plan.FirstBreak.ToString());
+    }
+
+    [Fact]
     public void A_doors_keep_out_breaks_the_opening_rule_at_its_first_cell()
     {
         var bench = new RouteBench();
@@ -101,15 +113,16 @@ public sealed class RunRulesTests
     }
 
     [Fact]
-    public void A_drag_from_a_lines_end_along_it_breaks_at_the_next_cell_not_at_its_start()
+    public void A_drag_from_a_lines_end_carries_on_past_it_and_breaks_along_line_at_another_line()
     {
         var bench = new RouteBench();
         for (var x = 0; x <= 3; x++)
             bench.Runs.Real("StructureCableStraight", At(x, 2, 2), bench.Sending(Direction.ZPlus, Direction.XPlus));
+        LineAlongZ(bench, 6, -1, 5);
 
         var plan = Plan(bench, Ruled(bench.Runs.Run(bench.Runs.Cable, At(3, 2, 2), At(8, 2, 2)), Off with { KeepOffLines = true }));
 
-        AssertBreak(plan, At(4, 2, 2), "along-line");
+        AssertBreak(plan, At(6, 2, 2), "along-line");
     }
 
     [Fact]

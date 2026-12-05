@@ -81,6 +81,22 @@ public sealed class RouteOptionFormTests
             Written(route));
     }
 
+    [Theory]
+    [InlineData(Axis.Y, AxisSign.Plus, -35, "surface=y:+:-35")]
+    [InlineData(Axis.X, AxisSign.Minus, 120, "surface=x:-:120")]
+    [InlineData(Axis.Z, AxisSign.Plus, 0, "surface=z:+:0")]
+    public void A_route_with_a_surface_is_written_with_its_facing_and_reads_back_the_same(Axis axis, AxisSign sign, int at, string field)
+    {
+        var route = new Command.PlanRoute(Route() with { Surface = Option.Some(new SurfacePlane(new SignedAxis(axis, sign), at)) });
+
+        var written = Written(route);
+        var read = CommandForm.Read(written);
+
+        Assert.EndsWith($"no-bridge=1 {field}\n", written);
+        Assert.True(read.TryGet(out var back), read.ToString());
+        Assert.Equal(route, back.Command);
+    }
+
     [Fact]
     public void A_split_is_written_with_what_it_acts_on_and_its_selector()
     {
@@ -94,6 +110,15 @@ public sealed class RouteOptionFormTests
     [InlineData("branch=1,2")]
     [InlineData("branch=0,0,0@7")]
     [InlineData("singles=yes")]
+    [InlineData("surface=y")]
+    [InlineData("surface=y:+")]
+    [InlineData("surface=2:1:-35")]
+    [InlineData("surface=w:+:3")]
+    [InlineData("surface=y:up:3")]
+    [InlineData("surface=y:+:high")]
+    [InlineData("surface=y:+:3:4")]
+    [InlineData("surface=0:0:3")]
+    [InlineData("surface=")]
     public void A_new_field_that_does_not_read_is_refused(string field)
     {
         var read = CommandForm.Read(Header + $"plan-route kit=1101555311 from=0,0,0 to=100,0,0 made=testkit/board-test frames=1 bends=0 doors=1 ports=0 no-bridge=1 {field}\n");

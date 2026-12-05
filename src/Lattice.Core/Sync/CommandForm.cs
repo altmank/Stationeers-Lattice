@@ -75,6 +75,29 @@ internal static class CommandForm
 
     private static string Flag(bool on) => on ? "1" : "0";
 
+    /// <summary>
+    /// A route's surface as the writer writes it: <c>&lt;axis&gt;:&lt;sign&gt;:&lt;at&gt;</c>, the axis <c>x</c>,
+    /// <c>y</c> or <c>z</c> and the sign <c>+</c> or <c>-</c> (a facing that is no direction as its numbers, which
+    /// the reader refuses).
+    /// </summary>
+    private static string SurfaceText(SurfacePlane surface) =>
+        $"{AxisText(surface.Facing.Axis)}:{SignText(surface.Facing.Sign)}:{WrittenValues.Number(surface.At)}";
+
+    private static string AxisText(Axis axis) => axis switch
+    {
+        Axis.X => "x",
+        Axis.Y => "y",
+        Axis.Z => "z",
+        _ => WrittenValues.Number((int)axis),
+    };
+
+    private static string SignText(AxisSign sign) => sign switch
+    {
+        AxisSign.Plus => "+",
+        AxisSign.Minus => "-",
+        _ => WrittenValues.Number((int)sign),
+    };
+
     /// <summary>A run's rules: the names of the toggles set, comma-separated, in a fixed order; <c>none</c> when none is.</summary>
     private static string RulesText(RouteToggles rules)
     {
@@ -220,6 +243,8 @@ internal static class CommandForm
                         fields.Add("hug", Flag(true));
                     if (toggles.KeepOffLines)
                         fields.Add("lines", Flag(true));
+                    if (request.Surface.TryGet(out var surface))
+                        fields.Add("surface", SurfaceText(surface));
                     PortFields(fields, request.FromPort, request.ToPort);
                     foreach (var via in request.Via)
                         fields.Add("via", WrittenValues.Cell(via));
@@ -804,6 +829,7 @@ internal static class CommandForm
                 !Common.Get(Optional(read, "first", FirstOf), out var first, ref problem) ||
                 !Common.Get(Optional(read, "hug", FlagOf), out var hug, ref problem) ||
                 !Common.Get(Optional(read, "lines", FlagOf), out var lines, ref problem) ||
+                !Common.Get(Optional(read, "surface", SurfaceOf), out var surface, ref problem) ||
                 !Common.Get(Lay(read), out var lay, ref problem))
                 return Result<object, string>.Error(problem);
             var pins = new List<Cell>();
@@ -836,7 +862,23 @@ internal static class CommandForm
                     Lay = lay,
                     Branches = branches.Count == 0 ? ValueList<RouteBranch>.Empty : ValueList.From(branches),
                     Via = pins.Count == 0 ? ValueList<Cell>.Empty : ValueList.From(pins),
+                    Surface = surface,
                 }));
+        }
+
+        /// <summary>A route's surface as <see cref="SurfaceText"/> writes it; anything else is refused.</summary>
+        private static Result<SurfacePlane, string> SurfaceOf(string text)
+        {
+            var parts = text.Split(':');
+            if (parts.Length != 3)
+                return Result<SurfacePlane, string>.Error($"bad surface '{text}'");
+            Axis? axis = parts[0] switch { "x" => Axis.X, "y" => Axis.Y, "z" => Axis.Z, _ => null };
+            AxisSign? sign = parts[1] switch { "+" => AxisSign.Plus, "-" => AxisSign.Minus, _ => null };
+            if (axis is not { } a || sign is not { } s)
+                return Result<SurfacePlane, string>.Error($"bad surface '{text}'");
+            return WrittenValues.Int(parts[2])
+                .Map(at => new SurfacePlane(new SignedAxis(a, s), at))
+                .MapError(_ => $"bad surface '{text}'");
         }
 
         /// <summary>A port end as the writer writes it: <c>&lt;ghost id&gt;:&lt;port index&gt;</c> or <c>s&lt;structure&gt;:&lt;port index&gt;</c>.</summary>

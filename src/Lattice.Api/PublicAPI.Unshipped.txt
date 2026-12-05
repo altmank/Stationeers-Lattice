@@ -2883,7 +2883,7 @@ static Lattice.Api.PiecePlacing.OnFaceMount.get -> Lattice.Api.PiecePlacing!
 Lattice.Api.AxisSnap.OnLine(int decimetres) -> bool
 Lattice.Api.PieceSnap.OnFaces.get -> bool
 Lattice.Api.PieceSnap.OnFaces.init -> void
-const Lattice.Api.ApiVersion.ContractPatch = 21 -> int
+const Lattice.Api.ApiVersion.ContractPatch = 22 -> int
 static Lattice.Api.ApiVersion.CurrentPatch.get -> int
 Lattice.Api.FlowChoice
 Lattice.Api.FlowChoice.At.get -> Lattice.Api.Cell
@@ -2973,3 +2973,11 @@ Lattice.Api.IconPattern.Alternating.Second.get -> Lattice.Api.IconPattern.Tiled!
 Lattice.Api.IconPattern.Alternating.Second.init -> void
 Lattice.Api.StyleMatch.Painted
 Lattice.Api.StyleMatch.Named
+Lattice.Api.SurfacePlane
+Lattice.Api.SurfacePlane.At.get -> int
+Lattice.Api.SurfacePlane.At.init -> void
+Lattice.Api.SurfacePlane.Facing.get -> Lattice.Api.SignedAxis
+Lattice.Api.SurfacePlane.Facing.init -> void
+Lattice.Api.SurfacePlane.SurfacePlane(Lattice.Api.SignedAxis Facing, int At) -> void
+Lattice.Api.RouteRequest.Surface.get -> Lattice.Api.Option<Lattice.Api.SurfacePlane!>
+Lattice.Api.RouteRequest.Surface.init -> void

@@ -28,7 +28,7 @@ public sealed class ContractPatchTests
         Assert.Equal(ApiVersion.ContractMajor.ToString(), parts[0]);
         Assert.Equal(ApiVersion.ContractMinor.ToString(), parts[1]);
         Assert.Equal(ApiVersion.ContractPatch.ToString(), parts[2]);
-        Assert.Equal(21, ApiVersion.ContractPatch);
+        Assert.Equal(22, ApiVersion.ContractPatch);
         Assert.Equal(ApiVersion.ContractPatch, ApiVersion.CurrentPatch);
         Assert.Equal(new ApiVersion(0, 22), ApiVersion.Current);
     }
@@ -77,7 +77,20 @@ public sealed class ContractPatchTests
     [InlineData("M:Lattice.Api.IconPattern.Alternating.#ctor(Lattice.Api.IconPattern.Tiled,Lattice.Api.IconPattern.Tiled)", "Added in 0.22.12.")]
     [InlineData("T:Lattice.Api.StyleMatch.Painted", "Added in 0.22.12.")]
     [InlineData("T:Lattice.Api.StyleMatch.Named", "Added in 0.22.12.")]
+    [InlineData("T:Lattice.Api.SurfacePlane", "Added in 0.22.22.")]
+    [InlineData("P:Lattice.Api.RouteRequest.Surface", "Added in 0.22.22.")]
     public void Each_member_a_patch_added_names_its_patch(string member, string added) => Assert.Contains(added, Doc(member));
+
+    [Theory]
+    [InlineData("P:Lattice.Api.RouteRequest.Via", "Changed in 0.22.22")]
+    [InlineData("P:Lattice.Api.RouteToggles.KeepOffLines", "Changed in 0.22.22")]
+    [InlineData("T:Lattice.Api.RouteToggles", "Changed in 0.22.22")]
+    [InlineData("F:Lattice.Api.ReasonCodes.NoRoute", "Changed in 0.22.22")]
+    public void Each_member_a_patch_changed_names_its_patch(string member, string changed) => Assert.Contains(changed, Doc(member));
+
+    [Fact]
+    public void The_contract_patch_doc_says_a_changed_member_names_its_patch() =>
+        Assert.Contains("Changed in 0.M.P", Doc("F:Lattice.Api.ApiVersion.ContractPatch"));
 
     [Fact]
     public void The_version_doc_says_what_a_minor_and_a_patch_may_do()
@@ -85,6 +98,6 @@ public sealed class ContractPatchTests
         var doc = Doc("T:Lattice.Api.ApiVersion");
 
         Assert.Contains("a minor may change or remove members", doc);
-        Assert.Contains("a patch only adds members or makes behaviour follow the game's own rule", doc);
+        Assert.Contains("a patch adds members, or changes what an existing member does, each such change named on that member as \"Changed in 0.M.P\"", doc);
     }
 }

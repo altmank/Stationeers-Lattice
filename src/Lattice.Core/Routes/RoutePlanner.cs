@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Lattice.Api;
 using Lattice.Core.Board;
 using Lattice.Core.Catalogue;
+using Lattice.Core.Grid;
 using Lattice.Core.Openings;
 using Lattice.Core.Ports;
 using Lattice.Core.Runs;
@@ -37,7 +38,7 @@ internal sealed record RoutePlan(RunPlan Run, RunRequest AsRun, int Bends, int E
 internal sealed class RouteJob : ISlicedWork
 {
     private readonly RouteRequest _request;
-    private readonly Func<int, IReadOnlyCollection<Cell>, RouteSearch> _leg;
+    private readonly Func<int, IReadOnlyList<Cell>, RouteSearch> _leg;
     private readonly Func<int, IReadOnlyCollection<Cell>, RouteSearch> _branch;
     private readonly Func<RunRequest, IReadOnlyList<Intent>, IReadOnlyDictionary<Cell, Flow>?, Result<RunPlan, Reason>> _lay;
     private readonly Func<IReadOnlyList<RunPlan>, RunPlan> _join;
@@ -60,7 +61,7 @@ internal sealed class RouteJob : ISlicedWork
     /// <param name="lay">Lays a run after the changes of the runs before it, meeting their cells' flows.</param>
     /// <param name="join">Joins the runs into one plan.</param>
     internal RouteJob(
-        RouteRequest request, RouteSearch search, Func<int, IReadOnlyCollection<Cell>, RouteSearch> leg,
+        RouteRequest request, RouteSearch search, Func<int, IReadOnlyList<Cell>, RouteSearch> leg,
         Func<int, IReadOnlyCollection<Cell>, RouteSearch> branch, Func<RunRequest, IReadOnlyList<Intent>, IReadOnlyDictionary<Cell, Flow>?, Result<RunPlan, Reason>> lay,
         Func<IReadOnlyList<RunPlan>, RunPlan> join)
     {
@@ -87,10 +88,18 @@ internal sealed class RouteJob : ISlicedWork
 
         if (!_search.Outcome.TryGet(out var found))
             return Finish(Refused(Reason.Of(ReasonCodes.UnknownKind, RouteCodes.Routes)));
-        if (found is RouteOutcome.NotFound none)
-            return Finish(Refused(Named(none.Why)));
-        if (found is not RouteOutcome.Found route)
-            return Finish(Refused(Reason.Of(ReasonCodes.UnknownKind, RouteCodes.Routes)));
+        return found switch
+        {
+            RouteOutcome.Found route => Laid(route),
+            RouteOutcome.NoRoute none => Finish(Refused(Named(none.Why))),
+            RouteOutcome.SearchLimit limit => Finish(Refused(Named(limit.Why))),
+            _ => Finish(Refused(Reason.Of(ReasonCodes.UnknownKind, RouteCodes.Routes))),
+        };
+    }
+
+    // The next leg's or branch's search once a search has found its cells; the laid route once the last has.
+    private StepOutcome Laid(RouteOutcome.Found route)
+    {
 
         _expanded += route.Expanded;
         var cells = route.Cells;
@@ -195,7 +204,9 @@ internal sealed class RouteJob : ISlicedWork
 /// request to the nearest cell of the run so far. The search reads the planned world (every ghost the board shows
 /// done) and catalogue facts only, never the game; the run planner then lays and checks the pieces as for a drawn run.
 /// Refused at once for an unknown kit, a kit with no straight, an end, via cell or branch start off the kit's grid, a
-/// via cell equal to an end or another via cell, a request bound below 1, more than <see cref="RouteLimits.MaxVia"/>
+/// via cell equal to an end or another via cell, a via cell that breaks one of the toggles' cell rules (refused
+/// <see cref="ReasonCodes.RuleBroken"/> naming the via, before any search), a request bound below 1, a surface whose
+/// facing is no direction or whose coordinate is off the kit's grid, more than <see cref="RouteLimits.MaxVia"/>
 /// via cells or <see cref="RouteLimits.MaxBranches"/> branches, or a port end (a branch's too) that does not resolve; a
 /// route that cannot be found is refused with the search's reason.
 /// With via cells, the main route is one search per leg, each in its own box (its two cells plus the margin), entering
@@ -260,6 +271,11 @@ internal sealed class RoutePlanner(
             return Result<RouteJob, Reason>.Error(Reason.Of(ReasonCodes.InvalidValue, RouteCodes.Routes, ValueMap
                 .Of("problem", "search-bound")
                 .With("bound", bound.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+        if (request.Surface.TryGet(out var surface) && (!IsFacing(surface.Facing) || !OnGrid(OnSurface(request.From, surface), kit)))
+            return Result<RouteJob, Reason>.Error(Reason.Of(ReasonCodes.InvalidValue, RouteCodes.Routes, ValueMap
+                .Of("problem", "surface")
+                .With("facing", $"{(int)surface.Facing.Axis}:{(int)surface.Facing.Sign}")
+                .With("at", surface.At.ToString(System.Globalization.CultureInfo.InvariantCulture))));
 
         var resolved = _ports.Resolve(request.FromPort, request.From, request.ToPort, request.To, kit, board, world);
         if (!resolved.TryGet(out var named))
@@ -289,7 +305,10 @@ internal sealed class RoutePlanner(
         IReadOnlyList<PortTarget> mainNamed = request.Branches.Count == 0 ? named : allNamed;
         var bounded = request.SearchBound.IsSome ? limits with { Expansions = request.SearchBound } : limits;
 
-        RouteSearch Leg(int index, IReadOnlyCollection<Cell> earlier)
+        if (BrokenVia(request, kit, planned, openingsNear, support, networks, mainNamed, ends).TryGet(out var broken))
+            return Result<RouteJob, Reason>.Error(broken);
+
+        RouteSearch Leg(int index, IReadOnlyList<Cell> earlier)
         {
             var (from, to) = (points[index], points[index + 1]);
             HashSet<Cell>? closed = null;
@@ -305,7 +324,7 @@ internal sealed class RoutePlanner(
             var rules = new CellRules(
                 kit, grid, _shapes, planned, request.Toggles, request.From, request.To, openingsNear, support, networks, mainNamed, ends,
                 points.Count > 2 ? new[] { from, to } : null, closed);
-            return new RouteSearch(grid, kit.Grid, from, to, rules, request.Toggles.FewestBends, bounded, Options(request, rules, null));
+            return new RouteSearch(grid, kit.Grid, from, to, rules, request.Toggles.FewestBends, bounded, Options(request, rules, null) with { Arriving = Arrived(earlier) });
         }
 
         var search = Leg(0, Array.Empty<Cell>());
@@ -332,8 +351,58 @@ internal sealed class RoutePlanner(
 
     private static Cell Max(Cell a, Cell b) => new(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y), Math.Max(a.Z, b.Z));
 
+    /// <summary>
+    /// The first via cell that breaks one of the toggles' cell rules, judged as a drawn run's cells are (not collisions,
+    /// frames or closed cells): refused <see cref="ReasonCodes.RuleBroken"/> with facts <c>cell</c>, <c>rule</c> and
+    /// <c>via</c>, its index; none when every via cell keeps them.
+    /// </summary>
+    private Option<Reason> BrokenVia(
+        RouteRequest request, KitShapes kit, PlannedWorld planned, OpeningKeepOuts openingsNear, ISupportFacts support, RouteNetworks networks,
+        IReadOnlyList<PortTarget> named, IReadOnlyList<Cell> ends)
+    {
+        if (request.Via.Count == 0)
+            return Option<Reason>.None;
+        var judge = new CellRules(
+            kit, grid, _shapes, planned, request.Toggles with { OnFrames = false }, request.From, request.To, openingsNear, support, networks,
+            named, ends);
+        for (var i = 0; i < request.Via.Count; i++)
+        {
+            var via = request.Via[i];
+            if (judge.Breaks(via).Word() is { } rule)
+                return Option.Some(Reason.Of(ReasonCodes.RuleBroken, RouteCodes.Routes, ValueMap
+                    .Of("cell", $"{via.X},{via.Y},{via.Z}")
+                    .With("rule", rule)
+                    .With("via", i.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+        }
+
+        return Option<Reason>.None;
+    }
+
+    // The start moved onto the surface along its facing axis: on the kit's grid exactly when the surface's At is.
+    private static Cell OnSurface(Cell start, SurfacePlane surface) => surface.Facing.Axis switch
+    {
+        Axis.X => start with { X = surface.At },
+        Axis.Y => start with { Y = surface.At },
+        _ => start with { Z = surface.At },
+    };
+
+    private static bool IsFacing(SignedAxis facing) =>
+        facing.Axis is Axis.X or Axis.Y or Axis.Z && facing.Sign is AxisSign.Plus or AxisSign.Minus;
+
+    // The surface and the open-air count both weigh in: hugging frames and walls is kept on a surface too.
     private static SearchOptions Options(RouteRequest request, CellRules cells, IReadOnlyCollection<Cell>? goals) =>
-        new(request.Toggles.First, request.Toggles.HugFramesAndWalls ? cells.InOpenAir : null, goals);
+        new(request.Toggles.First, request.Toggles.HugFramesAndWalls ? cells.InOpenAir : null, goals) { Surface = request.Surface };
+
+    /// <summary>The way the cells so far end: the direction of their last step; none before a second cell.</summary>
+    private static Option<Direction> Arrived(IReadOnlyList<Cell> cells)
+    {
+        if (cells.Count < 2)
+            return Option<Direction>.None;
+        var (a, b) = (cells[cells.Count - 2], cells[cells.Count - 1]);
+        return Option.Some(b.X != a.X ? DirectionMath.Along(Axis.X, b.X - a.X)
+            : b.Y != a.Y ? DirectionMath.Along(Axis.Y, b.Y - a.Y)
+            : DirectionMath.Along(Axis.Z, b.Z - a.Z));
+    }
 
     // The run cell nearest the branch's start along the axes; the first such in run order.
     private static Cell Nearest(Cell from, IReadOnlyCollection<Cell> run)
