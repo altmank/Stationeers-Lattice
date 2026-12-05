@@ -16,6 +16,16 @@ Changed: Lattice writes fewer lines to the log when it loads.
 
 Changed: the log says once, at load, which Lattice version started and whether saving and multiplayer are on.
 
+Changed: a cable, pipe or chute run drawn on a floor or wall (when the building tool says which) stays on it. It goes round something in its way when that adds no more than about 8 m (a little more if it saves corners), otherwise hops over it right there and comes back down; runs used to climb off the surface to save a corner and ride along a level up.
+
+Changed: a run that turns at a pinned point has a corner there instead of a 3-way joint, and a pin in front of an existing line's open end (or on a line) is refused with the "keep off lines" rule named, so the fix can be offered on the pin; such a pin used to join the line silently with a 3-way.
+
+Changed: a run started at the end of an existing line can carry straight on along it; it used to climb, ride one level up and drop back, and a drawn run there was wrongly reported as running along the line.
+
+Changed: when two routes are equally good, the level one is taken before one that goes up or down first, so runs no longer make vertical detours for no reason.
+
+Changed: a run drawn on a surface to a raised port or pin rises straight up under it, or right beside it when something stands under it, instead of climbing early and riding along in the air.
+
 ## 0.22.21
 
 Fixed: hovering a ghost that can't be built says why in plain words, not a code.

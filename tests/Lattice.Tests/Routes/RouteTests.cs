@@ -100,6 +100,30 @@ public sealed class RouteTests(ITestOutputHelper output)
         Assert.Equal(bends, found.Bends);
     }
 
+    /// <summary>Every cell open but one.</summary>
+    private sealed class OneBlocked(Cell blocked) : IRouteCells
+    {
+        public bool Enters(Cell cell, Direction heading) => cell != blocked;
+
+        public Lattice.Core.Routes.Refusal Why(Cell cell, Direction heading) =>
+            Enters(cell, heading) ? Lattice.Core.Routes.Refusal.None : Lattice.Core.Routes.Refusal.Collides;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Of_two_equal_detours_one_over_and_one_round_the_level_one_is_taken(bool fewestBends)
+    {
+        var (from, to) = (At(0, 0, 0), At(4, 0, 0));
+        var search = new RouteSearch(new CubeGrid(), GridSize.Small, from, to, new OneBlocked(At(2, 0, 0)), fewestBends, RouteLimits.Default);
+
+        var found = Assert.IsType<RouteOutcome.Found>(search.Find());
+
+        Assert.Equal(7, found.Cells.Count);
+        Assert.Equal(2, found.Bends);
+        Assert.All(found.Cells, cell => Assert.Equal(from.Y, cell.Y));
+    }
+
     [Fact]
     public void On_frames_keeps_to_framed_cells_built_or_planned_away_from_the_ends()
     {

@@ -313,8 +313,10 @@ public static class ReasonCodes
     /// direction order; empty when there is none. Causes: <c>collides</c> (what stands there), <c>off-frame</c>,
     /// <c>opening</c> (a door or window keep-out), <c>port</c> (a free device port), <c>join</c> (another network),
     /// <c>crosses</c> (an earlier leg, or an end or via cell not this leg's), <c>along-line</c> (an existing line, with
-    /// <see cref="RouteToggles.KeepOffLines"/>; from contract 0.14), <c>outside-box</c> (past the search box); a later
-    /// version may add causes. Moving an end or relaxing a toggle may help; a bigger bound does not.
+    /// <see cref="RouteToggles.KeepOffLines"/>; from contract 0.14), <c>behind-surface</c> (behind the request's
+    /// <see cref="RouteRequest.Surface"/>, when both ends are on its side; from 0.22.22), <c>outside-box</c> (past the
+    /// search box); a later version may add causes. Moving an end or relaxing a toggle may help; a bigger bound does not.
+    /// Changed in 0.22.22: cause <c>behind-surface</c>.
     /// </summary>
     public static readonly ReasonCode NoRoute = ReasonCode.Known("no-route");
 

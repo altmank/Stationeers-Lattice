@@ -34,6 +34,12 @@ internal enum Refusal
 
     /// <summary>Keep off lines: a line piece stands in the cell, or a line's end points into it.</summary>
     AlongLine = 7,
+
+    /// <summary>
+    /// A route drawn on a surface with both ends on its side: the cell lies behind the surface (in a floor plate or a
+    /// wall, which small-grid cells do not see).
+    /// </summary>
+    BehindSurface = 8,
 }
 
 /// <summary>The words a refusal is written with: a route's <c>stopped</c> causes and a drawn run's broken rules.</summary>
@@ -49,6 +55,7 @@ internal static class RefusalWords
         Refusal.Join => "join",
         Refusal.Crosses => "crosses",
         Refusal.AlongLine => "along-line",
+        Refusal.BehindSurface => "behind-surface",
         _ => null,
     };
 }
@@ -73,7 +80,8 @@ internal static class RefusalWords
 /// <item>No unsafe joins: no cell where the route would join a network that is neither end's: a piece of the kit
 /// there, or a neighbour's end pointing in that joins the kit (as the piece chooser joins it). A branch's ends are the
 /// whole request's: the main route's and every branch's, so branches never count as a bridge.</item>
-/// <item>Keep off lines: no cell holding a line piece, or into which a line piece's end points. A line piece is a run
+/// <item>Keep off lines: no cell holding a line piece, or into which a line piece's end points, but for the cell straight
+/// on from a line's end that stands in the route's own first or last cell. A line piece is a run
 /// piece (two or more ends, none with a port role, no device cell) of any kit, built or planned, on any network, with
 /// an end the kit joins (<see cref="KitShapes.Joins(ConnectionEnd)"/>); a device's ports are never lines. Judged after
 /// no unsafe joins, so a foreign line reports the join.</item>
@@ -331,7 +339,11 @@ internal sealed class CellRules : IRouteCells
         return false;
     }
 
-    /// <summary>Whether a line piece stands in the cell, or a neighbour's line end points into it.</summary>
+    /// <summary>
+    /// Whether a line piece stands in the cell, or a neighbour's line end points into it. A line end standing in the
+    /// route's own first or last cell does not count: the route may carry straight on from it. Every other line's end
+    /// still does.
+    /// </summary>
     private bool OnLine(Cell cell)
     {
         foreach (var info in _world.At(cell))
@@ -348,13 +360,16 @@ internal sealed class CellRules : IRouteCells
                 if (ShapeOf(info) is not { } shape || !IsLine(shape.Piece))
                     continue;
                 for (var i = 0; i < shape.Ends.Count; i++)
-                    if (shape.Ends[i].Cell == next && shape.Ends[i].Facing == back && _kit.Joins(shape.Piece.Ends[i]))
+                    if (shape.Ends[i].Cell == next && shape.Ends[i].Facing == back && !IsRouteEnd(next)
+                        && _kit.Joins(shape.Piece.Ends[i]))
                         return true;
             }
         }
 
         return false;
     }
+
+    private bool IsRouteEnd(Cell cell) => cell == _from || cell == _to;
 
     /// <summary>A run piece: two or more ends, no device port (<see cref="PieceFacts.HasDevicePorts"/>), and no device cell.</summary>
     private static bool IsLine(PieceFacts piece)

@@ -106,8 +106,9 @@ public static class LatticeSystem
 
 /// <summary>
 /// A contract version. A major may break. Before 1.0 a minor may change or remove members, each named under Changed in
-/// the changelog; a patch only adds members or makes behaviour follow the game's own rule. A patch's members each say
-/// "Added in 0.M.P": compare <see cref="CurrentPatch"/> with the patch named before calling one.
+/// the changelog; a patch adds members, or changes what an existing member does, each such change named on that member
+/// as "Changed in 0.M.P". A patch's new members each say "Added in 0.M.P": compare <see cref="CurrentPatch"/> with the
+/// patch named before calling one or relying on a change.
 /// </summary>
 /// <param name="Major">The major version.</param>
 /// <param name="Minor">The minor version.</param>
@@ -122,9 +123,10 @@ public readonly record struct ApiVersion(int Major, int Minor)
     /// <summary>
     /// The patch of this contract, Lattice's own patch number. A constant, so a consumer's build keeps the value it
     /// compiled against. A patch may add members; each names "Added in 0.M.P": compare <see cref="CurrentPatch"/>
-    /// before calling one. Added in 0.22.4.
+    /// before calling one. A patch may also change what an existing member does; that member's documentation names
+    /// "Changed in 0.M.P" and what changed. Added in 0.22.4.
     /// </summary>
-    public const int ContractPatch = 21;
+    public const int ContractPatch = 22;
 
     /// <summary>The running contract's version.</summary>
     public static ApiVersion Current => new(ContractMajor, ContractMinor);

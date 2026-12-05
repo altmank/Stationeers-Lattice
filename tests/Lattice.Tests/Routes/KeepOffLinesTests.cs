@@ -10,8 +10,8 @@ namespace Lattice.Tests.Routes;
 
 /// <summary>
 /// <see cref="RouteToggles.KeepOffLines"/>: a route joins existing lines only at its ends. It never steps into a cell
-/// holding a line piece or one a line's end points into, other than its ends and via cells; a device's ports are not
-/// lines.
+/// holding a line piece or one a line's end points into, other than its ends and the cell straight on from a line's
+/// end in its own end; a via cell that breaks the rule is refused. A device's ports are not lines.
 /// </summary>
 public sealed class KeepOffLinesTests
 {
@@ -49,6 +49,22 @@ public sealed class KeepOffLinesTests
         Assert.Equal(today.Run.Cells, off.Run.Cells);
         Assert.Equal(today.Run.Changes, off.Run.Changes);
         Assert.True(off.Run.Cells.Intersect(line).Count() > 1);
+    }
+
+    [Fact]
+    public void A_route_from_a_lines_end_goes_straight_on_along_it()
+    {
+        var bench = new RouteBench();
+        var line = Line(bench, Direction.XPlus, At(4, 2, 2), At(5, 2, 2), At(6, 2, 2), At(7, 2, 2), At(8, 2, 2));
+        var end = line[^1];
+        var far = At(14, 2, 2);
+
+        var plan = bench.Plan(bench.Route(bench.Runs.Cable, end, far, Lines()));
+
+        Assert.Equal(Enumerable.Range(8, 7).Select(x => At(x, 2, 2)).ToArray(), plan.Run.Cells.ToArray());
+        Assert.Equal(0, plan.Bends);
+        Assert.DoesNotContain(plan.Run.Changes, change =>
+            (change is Intent.Swap swap && swap.Old.At == end) || (change is Intent.Remove remove && remove.Target.At == end));
     }
 
     [Fact]
@@ -103,17 +119,21 @@ public sealed class KeepOffLinesTests
     }
 
     [Fact]
-    public void A_via_cell_on_a_line_merges_there_and_the_next_leg_leaves_the_line()
+    public void A_via_cell_on_a_line_is_refused_along_line_and_merges_with_the_rule_off()
     {
         var bench = new RouteBench();
-        var line = Line(bench, Direction.ZPlus, AlongZ(10, -2, 6));
+        Line(bench, Direction.ZPlus, AlongZ(10, -2, 6));
         var via = At(10, 2, 2);
         var request = bench.Route(bench.Runs.Cable, Start, At(10, 2, 9)) with { Via = ValueList.Of(via) };
 
-        var on = bench.Plan(request with { Toggles = Lines() });
+        var on = bench.Refusal(request with { Toggles = Lines() });
         var off = bench.Plan(request);
 
-        Assert.Equal(new[] { via }, on.Run.Cells.Intersect(line).ToArray());
+        Assert.Equal(ReasonCodes.RuleBroken, on.Code);
+        Assert.Equal("along-line", on.Facts["rule"]);
+        Assert.Equal("0", on.Facts["via"]);
+        Assert.Equal($"{via.X},{via.Y},{via.Z}", on.Facts["cell"]);
+        Assert.Contains(via, off.Run.Cells);
         Assert.Contains(At(10, 2, 4), off.Run.Cells);
     }
 
@@ -183,14 +203,15 @@ public sealed class KeepOffLinesTests
     }
 
     [Fact]
-    public void With_no_bridging_too_the_ends_own_line_reports_along_line()
+    public void With_no_bridging_too_a_route_from_the_ends_own_line_is_found_straight_on()
     {
         var bench = new RouteBench(RouteLimits.Default with { Margin = 0 });
         var line = Line(bench, Direction.XPlus, At(0, 2, 2), At(1, 2, 2), At(2, 2, 2));
 
-        var why = bench.Refusal(bench.Route(bench.Runs.Cable, line[2], Far, Lines(noBridging: true)));
+        var plan = bench.Plan(bench.Route(bench.Runs.Cable, line[2], Far, Lines(noBridging: true)));
 
-        Assert.Equal(ReasonCodes.NoRoute, why.Code);
-        Assert.Contains("x+:along-line", why.Facts["stopped"].Split(','));
+        Assert.All(plan.Run.Cells, cell => Assert.Equal(line[2].Y, cell.Y));
+        Assert.Equal(0, plan.Bends);
+        Assert.Equal(Far, plan.Run.Cells[plan.Run.Cells.Count - 1]);
     }
 }

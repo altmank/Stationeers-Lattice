@@ -58,14 +58,14 @@ public sealed class FirstLegTests
         Assert.Equal(steps, Steps(Plan(AcrossAndUp, fewestBends: fewestBends)));
 
     [Theory]
-    [InlineData(false, "2,2,2 3,2,2 4,2,2 5,2,2 6,2,2 7,2,2 8,2,2 9,2,2 9,3,2 9,4,2 9,5,2 9,5,3 9,5,4 9,5,5 9,5,6 9,5,7")]
-    [InlineData(true, "2,2,2 3,2,2 4,2,2 5,2,2 6,2,2 7,2,2 8,2,2 9,2,2 9,3,2 9,4,2 9,5,2 9,5,3 9,5,4 9,5,5 9,5,6 9,5,7")]
-    public void No_first_leg_gives_the_route_the_search_gave_before_on_three_axes(bool fewestBends, string steps) =>
+    [InlineData(false, "2,2,2 3,2,2 4,2,2 5,2,2 6,2,2 7,2,2 8,2,2 9,2,2 9,2,3 9,2,4 9,2,5 9,2,6 9,2,7 9,3,7 9,4,7 9,5,7")]
+    [InlineData(true, "2,2,2 3,2,2 4,2,2 5,2,2 6,2,2 7,2,2 8,2,2 9,2,2 9,2,3 9,2,4 9,2,5 9,2,6 9,2,7 9,3,7 9,4,7 9,5,7")]
+    public void No_first_leg_goes_level_before_vertical_on_three_axes(bool fewestBends, string steps) =>
         Assert.Equal(steps, Steps(Plan(ThreeAxes, fewestBends: fewestBends)));
 
     [Fact]
-    public void No_first_leg_gives_the_route_the_search_gave_before_up_and_along() =>
-        Assert.Equal("2,2,2 2,3,2 2,4,2 2,5,2 2,6,2 2,7,2 2,7,3 2,7,4 2,7,5 2,7,6 2,7,7 2,7,8 2,7,9", Steps(Plan(UpAndAlong)));
+    public void No_first_leg_goes_level_before_vertical_up_and_along() =>
+        Assert.Equal("2,2,2 2,2,3 2,2,4 2,2,5 2,2,6 2,2,7 2,2,8 2,2,9 2,3,9 2,4,9 2,5,9 2,6,9 2,7,9", Steps(Plan(UpAndAlong)));
 
     [Theory]
     [MemberData(nameof(Ends))]

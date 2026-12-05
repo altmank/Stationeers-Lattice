@@ -90,6 +90,74 @@ public sealed class ViaTests
         Assert.Equal(1, plan.Bends);
     }
 
+    private static RouteRequest Judged(RouteBench bench, RouteToggles toggles, params Cell[] via) =>
+        Pinned(bench, From, To, via) with { Toggles = toggles };
+
+    private static void AssertRefused(Reason why, Cell cell, string rule, int via)
+    {
+        Assert.Equal(ReasonCodes.RuleBroken, why.Code);
+        Assert.Equal($"{cell.X},{cell.Y},{cell.Z}", why.Facts["cell"]);
+        Assert.Equal(rule, why.Facts["rule"]);
+        Assert.Equal(via.ToString(System.Globalization.CultureInfo.InvariantCulture), why.Facts["via"]);
+    }
+
+    [Fact]
+    public void A_pin_a_lines_open_end_points_into_is_refused_along_line_naming_the_pin()
+    {
+        var bench = new RouteBench();
+        var pin = At(6, 2, 2);
+        for (var z = 3; z <= 8; z++)
+            bench.Runs.Real("StructureCableStraight", At(6, 2, z));
+
+        var why = bench.Refusal(Judged(bench, RouteBench.Off with { KeepOffLines = true }, pin));
+
+        AssertRefused(why, pin, "along-line", 0);
+    }
+
+    [Fact]
+    public void Under_no_bridging_alone_a_pin_on_a_foreign_line_is_refused_join()
+    {
+        var bench = new RouteBench();
+        var pin = At(6, 2, 2);
+        for (var z = 2; z <= 8; z++)
+            bench.Runs.Real("StructureCableStraight", At(6, 2, z));
+
+        var why = bench.Refusal(Judged(bench, RouteBench.Off with { NoBridging = true }, At(3, 2, 2), pin));
+
+        AssertRefused(why, pin, "join", 1);
+    }
+
+    [Fact]
+    public void With_the_rule_off_a_pin_in_front_of_a_line_end_is_passed_as_before()
+    {
+        var bench = new RouteBench();
+        var pin = At(6, 2, 2);
+        for (var z = 3; z <= 8; z++)
+            bench.Runs.Real("StructureCableStraight", At(6, 2, z));
+
+        var plan = bench.Plan(Judged(bench, RouteBench.Off, pin));
+
+        PassesInOrder(plan.Run.Cells, From, pin, To);
+    }
+
+    [Fact]
+    public void A_pin_passed_straight_stays_straight_and_two_legs_turning_at_a_pin_count_the_turn_once()
+    {
+        var bench = new RouteBench();
+        var (start, pin) = (At(0, 2, 0), At(0, 2, 6));
+
+        var carried = bench.Plan(Pinned(bench, start, At(6, 2, 12), pin));
+        var turned = bench.Plan(Pinned(bench, start, At(6, 2, 6), pin));
+
+        PassesInOrder(carried.Run.Cells, start, pin, At(6, 2, 12));
+        Assert.Equal(At(0, 2, 7), carried.Run.Cells[carried.Run.Cells.ToList().IndexOf(pin) + 1]);
+        Assert.Equal(1, TurnsIn(carried.Run.Cells));
+        Assert.Equal(1, carried.Bends);
+        PassesInOrder(turned.Run.Cells, start, pin, At(6, 2, 6));
+        Assert.Equal(1, TurnsIn(turned.Run.Cells));
+        Assert.Equal(1, turned.Bends);
+    }
+
     [Fact]
     public void A_pin_off_the_line_bends_the_route_to_reach_it_and_the_bends_are_the_whole_routes()
     {
