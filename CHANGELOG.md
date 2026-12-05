@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.22.22
 
 Fixed: devices standing on a floor (toilets, docks, satellite dishes and others) no longer warn that their controls are blocked by the floor under them.
 
-Fixed: no false "Controls unreachable" on a device mounted on a wall or standing on a floor at some positions, and the paint, terrain and vent checks read the cell the piece stands in; Lattice used to pick the cell behind the wall or under the floor on every other 2 m, so a wall-mounted power control with its control side facing out was warned about.
+Fixed: a device mounted on a wall or standing on a floor no longer wrongly warns at some positions that its controls are blocked, and the paint, terrain and vent checks now look at the spot the device is in. Lattice used to look behind the wall or under the floor at every other 2 m, so an Area Power Controller on a wall with its controls facing out was warned about.
 
 Fixed: stairs that don't need a frame, stairwells resting on a frame under any part of them, and small direct heat exchangers can now be planned wherever the game lets you build them; Lattice used to refuse them, asking for a frame the game doesn't ask for.
 
@@ -18,9 +18,9 @@ Changed: the log says once, at load, which Lattice version started and whether s
 
 Changed: a cable, pipe or chute run drawn on a floor or wall (when the building tool says which) stays on it. It goes round something in its way when that adds no more than about 8 m (a little more if it saves corners), otherwise hops over it right there and comes back down; runs used to climb off the surface to save a corner and ride along a level up.
 
-Changed: a run that turns at a pinned point has a corner there instead of a 3-way joint, and a pin in front of an existing line's open end (or on a line) is refused with the "keep off lines" rule named, so the fix can be offered on the pin; such a pin used to join the line silently with a 3-way.
+Changed: a cable, pipe or chute that turns at a point you set has a corner there instead of a 3-way joint, and a point you set in front of an existing line's open end (or on a line) is refused with the "keep off lines" reason; it used to join the line silently with a 3-way.
 
-Changed: a run started at the end of an existing line can carry straight on along it; it used to climb, ride one level up and drop back, and a drawn run there was wrongly reported as running along the line.
+Changed: a line started at the end of an existing one can carry straight on along it; it used to climb a level and drop back, and was wrongly reported as running along the line.
 
 Changed: when two routes are equally good, the level one is taken before one that goes up or down first, so runs no longer make vertical detours for no reason.
 

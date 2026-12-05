@@ -45,6 +45,13 @@ Developed with the use of generative AI, and tokens aren't free. Buy me a coffee
 [url=https://ko-fi.com/xceled]ko-fi.com/xceled[/url]
   </Description>
   <ChangeLog>
+v0.22.22
+- Changed: a cable, pipe or chute drawn along a floor or wall now stays on it. It goes around something in its way if that adds 8 m or less, otherwise it hops over it.
+- Changed: a cable, pipe or chute that turns at a point you set gets a corner there, not a 3-way joint. One started at the end of a line carries straight on, flat routes are preferred over ones that climb, and a line to a raised port rises straight up under it.
+- Fixed: devices mounted on a wall or standing on a floor no longer wrongly warn that their controls are blocked, such as an Area Power Controller on a wall with its controls facing out, or toilets, docks and satellite dishes on a floor.
+- Fixed: stairs that need no frame, stairwells resting on a frame, and small direct heat exchangers can now be planned wherever the game lets you build them.
+- Changed: Lattice writes far fewer lines to the BepInEx log, marks its warnings and errors properly, and no longer floods the log when another player sends bad multiplayer data.
+
 v0.22.21
 - Fixed: hovering a ghost that can't be built says why in plain words, not a code.
 
