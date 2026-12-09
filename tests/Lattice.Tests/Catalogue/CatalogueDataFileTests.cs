@@ -186,6 +186,80 @@ public sealed class CatalogueDataFileTests
         Assert.Equal(2, Error(CatalogueFile.Read(new StringReader(text), "bad.lcat")).Line);
     }
 
+    private static PrefabData Holding(string name, bool mount, bool block, bool needsFrame) =>
+        Piece(name, grid: 2.0) with { Support = Option.Some(new SupportFacts(mount, block, needsFrame, ValueSet<HostRole>.Empty)) };
+
+    [Theory]
+    [InlineData(true, false, false, "holds=mount")]
+    [InlineData(true, true, false, "holds=mount,block")]
+    [InlineData(false, false, true, "holds=needs-frame")]
+    [InlineData(false, false, false, "holds=none")]
+    public void The_support_facts_of_a_piece_survive_the_file(bool mount, bool block, bool needsFrame, string token)
+    {
+        var piece = Holding("StructureModHolder", mount, block, needsFrame);
+        var catalogue = new PrefabCatalogue(new CountingSource(new[] { Kit("ItemKitModHolder", piece) }, new[] { piece }));
+        var text = new StringWriter();
+        CatalogueDataFile.Write(catalogue, catalogue.ReadAll(), TimeSpan.Zero, text);
+
+        var read = Ok(CatalogueFile.Read(new StringReader(text.ToString()), "holds.lcat"));
+
+        Assert.Contains(" " + token, text.ToString());
+        Assert.Equal(Option.Some(new SupportFacts(mount, block, needsFrame, ValueSet<HostRole>.Empty)), read.Named("StructureModHolder").Support);
+        Assert.Equal(Ok(catalogue.Piece(piece.Key)), read.Named("StructureModHolder"));
+    }
+
+    [Fact]
+    public void A_piece_whose_support_facts_were_not_read_writes_no_holds_and_reads_back_as_none()
+    {
+        var piece = Piece("StructureModPlain", grid: 2.0);
+        var catalogue = new PrefabCatalogue(new CountingSource(new[] { Kit("ItemKitModPlain", piece) }, new[] { piece }));
+        var text = new StringWriter();
+        CatalogueDataFile.Write(catalogue, catalogue.ReadAll(), TimeSpan.Zero, text);
+
+        var read = Ok(CatalogueFile.Read(new StringReader(text.ToString()), "plain.lcat"));
+
+        Assert.DoesNotContain("holds=", text.ToString());
+        Assert.True(read.Named("StructureModPlain").Support.IsNone);
+    }
+
+    [Fact]
+    public void A_file_written_with_support_facts_reads_back_through_the_test_kit_writer_as_the_same_token()
+    {
+        var piece = Holding("StructureModHolder", true, true, false);
+        var catalogue = new PrefabCatalogue(new CountingSource(new[] { Kit("ItemKitModHolder", piece) }, new[] { piece }));
+        var text = new StringWriter();
+        CatalogueDataFile.Write(catalogue, catalogue.ReadAll(), TimeSpan.Zero, text);
+        var read = Ok(CatalogueFile.Read(new StringReader(text.ToString()), "holds.lcat"));
+
+        var again = new StringWriter();
+        CatalogueFile.Write(read, again);
+
+        Assert.Contains(" holds=mount,block", again.ToString());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("mount,")]
+    [InlineData(",mount")]
+    [InlineData("mount,,block")]
+    [InlineData("mount,mount")]
+    [InlineData("none,mount")]
+    [InlineData("mount,none")]
+    [InlineData("none,none")]
+    [InlineData("fly")]
+    [InlineData("Mount")]
+    [InlineData("needs-frame,NEEDS-FRAME")]
+    public void A_holds_word_that_is_empty_repeated_unknown_mixed_with_none_or_in_capitals_is_refused(string value)
+    {
+        var text = "lattice-catalogue 3\npiece StructureModHolder kit=ItemKitModHolder option=0 grid=large holds=" + value +
+                   "\n  step material=ItemKitModHolder*1 exit=ItemWrench air=no\n";
+
+        var error = Error(CatalogueFile.Read(new StringReader(text), "bad.lcat"));
+
+        Assert.Equal(2, error.Line);
+        Assert.StartsWith("bad holds '" + value + "'", error.Problem);
+    }
+
     private static Lattice.TestKit.FileError Error<T>(Result<T, Lattice.TestKit.FileError> result) where T : notnull =>
         result.TryGetError(out var error) ? error : throw new Xunit.Sdk.XunitException($"Expected a read error, got {result}.");
 

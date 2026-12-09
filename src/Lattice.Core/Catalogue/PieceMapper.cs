@@ -87,6 +87,7 @@ internal static class PieceMapper
             SupportGroups.WithFrame(SupportGroups.Of(prefab.Types, prefab.RocketOnly), prefab.Frame))
         {
             Frame = prefab.Frame,
+            Support = prefab.Support,
             Pipe = prefab.Run == RunKind.Pipe ? prefab.PipeContent : Option<PipeContent>.None,
             Footprint = grid == GridSize.Small && prefab.SmallSlot.TryGet(out var slot)
                 ? SmallFootprint(prefab.SmallCells, slot)

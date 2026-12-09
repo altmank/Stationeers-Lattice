@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Fixed: runs drawn in follow-frames mode follow built frames again; before, the run stopped a few steps from its start, saying there were no frames to follow. Lattice now reads from the game which pieces allow mounting, block their cell or need a frame, and the route rules had been told none did.
+
+Changed: the hug toggle now counts frames, not just walls, so a hugging route keeps to frames as it does to walls.
+
 ## 0.22.22
 
 Fixed: devices standing on a floor (toilets, docks, satellite dishes and others) no longer warn that their controls are blocked by the floor under them.

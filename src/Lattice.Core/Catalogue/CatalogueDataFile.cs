@@ -15,9 +15,9 @@ namespace Lattice.Core.Catalogue;
 /// mapped, once, under the kit its first build step uses (its other kits after <c>also=</c>), then the pieces no kit
 /// places, with their display names, build steps, ends, footprint, ratings, support group, frame need, family, face
 /// placement and look. Display names, item lines, family, face placement, look, the frame need (<c>frame=none</c> on the
-/// piece line, <c>frame-cell</c> lines), and an end's game index (<c>index=</c>) and kind name (<c>game=</c>) are
+/// piece line, <c>frame-cell</c> lines), the support facts (<c>holds=</c>), and an end's game index (<c>index=</c>) and kind name (<c>game=</c>) are
 /// optional: a file without them reads names as prefab names, no items but the kits, family <c>other</c>, every piece
-/// placed in a cell, a frame asked under the piece's own cell, no look, and each end numbered by its place among its
+/// placed in a cell, a frame asked under the piece's own cell, no look, support facts not read (none), and each end numbered by its place among its
 /// piece's ends. Comments at the top say it came from the game, how long the load took, and what was left out.
 /// </summary>
 internal static class CatalogueDataFile
@@ -123,6 +123,8 @@ internal static class CatalogueDataFile
             writer.Write(" support=" + support.Value);
         if (facts.Frame is FrameNeed.NotAsked)
             writer.Write(" frame=none");
+        if (facts.Support.TryGet(out var holds))
+            writer.Write(" holds=" + CatalogueText.Holds(holds));
         if (facts.Pipe.TryGet(out var pipeContent))
             writer.Write(" pipe=" + CatalogueText.Pipe(pipeContent));
         if (facts.Opening.TryGet(out var opening))

@@ -219,7 +219,8 @@ internal enum HostRole
 /// A piece's facts that support rules read beyond its catalogue entry. <see cref="AllowsMounting"/> is the game's
 /// <c>Structure.AllowMounting</c>; <see cref="BlocksGrid"/> is <c>StructureCollisionType == BlockGrid</c> (with the
 /// step blocking gravity, the cell counts as blocked: <c>GridController.IsBlockedGrid</c>); <see cref="RequiresFrame"/>
-/// is a wall-mounted piece that refuses a wall as its holder (<c>SmallGrid.RequiresFrame</c>).
+/// is a wall-mounted piece that refuses a wall as its holder (<c>SmallGrid.RequiresFrame</c>). Host roles
+/// (<see cref="Offers"/>) are not read from the game yet.
 /// </summary>
 internal sealed record SupportFacts(bool AllowsMounting, bool BlocksGrid, bool RequiresFrame, ValueSet<HostRole> Offers)
 {
