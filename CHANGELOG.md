@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.22.23
 
 Fixed: runs drawn in follow-frames mode follow built frames again; before, the run stopped a few steps from its start, saying there were no frames to follow. Lattice now reads from the game which pieces allow mounting, block their cell or need a frame, and the route rules had been told none did.
 

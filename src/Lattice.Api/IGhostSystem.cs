@@ -126,7 +126,7 @@ public readonly record struct ApiVersion(int Major, int Minor)
     /// before calling one. A patch may also change what an existing member does; that member's documentation names
     /// "Changed in 0.M.P" and what changed. Added in 0.22.4.
     /// </summary>
-    public const int ContractPatch = 22;
+    public const int ContractPatch = 23;
 
     /// <summary>The running contract's version.</summary>
     public static ApiVersion Current => new(ContractMajor, ContractMinor);

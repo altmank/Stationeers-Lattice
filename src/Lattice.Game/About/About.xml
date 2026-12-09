@@ -45,12 +45,23 @@ Developed with the use of generative AI, and tokens aren't free. Buy me a coffee
 [url=https://ko-fi.com/xceled]ko-fi.com/xceled[/url]
   </Description>
   <ChangeLog>
+v0.22.23
+- Fixed: runs drawn in follow-frames mode follow built frames again; before, the run stopped a few steps from its start, saying there were no frames to follow. Lattice now reads from the game which pieces allow mounting, block their cell or need a frame, and the route rules had been told none did.
+- Changed: the hug toggle now counts frames, not just walls, so a hugging route keeps to frames as it does to walls.
+
 v0.22.22
-- Changed: a cable, pipe or chute drawn along a floor or wall now stays on it. It goes around something in its way if that adds 8 m or less, otherwise it hops over it.
-- Changed: a cable, pipe or chute that turns at a point you set gets a corner there, not a 3-way joint. One started at the end of a line carries straight on, flat routes are preferred over ones that climb, and a line to a raised port rises straight up under it.
-- Fixed: devices mounted on a wall or standing on a floor no longer wrongly warn that their controls are blocked, such as an Area Power Controller on a wall with its controls facing out, or toilets, docks and satellite dishes on a floor.
-- Fixed: stairs that need no frame, stairwells resting on a frame, and small direct heat exchangers can now be planned wherever the game lets you build them.
-- Changed: Lattice writes far fewer lines to the BepInEx log, marks its warnings and errors properly, and no longer floods the log when another player sends bad multiplayer data.
+- Fixed: devices standing on a floor (toilets, docks, satellite dishes and others) no longer warn that their controls are blocked by the floor under them.
+- Fixed: a device mounted on a wall or standing on a floor no longer wrongly warns at some positions that its controls are blocked, and the paint, terrain and vent checks now look at the spot the device is in. Lattice used to look behind the wall or under the floor at every other 2 m, so an Area Power Controller on a wall with its controls facing out was warned about.
+- Fixed: stairs that don't need a frame, stairwells resting on a frame under any part of them, and small direct heat exchangers can now be planned wherever the game lets you build them; Lattice used to refuse them, asking for a frame the game doesn't ask for.
+- Changed: a multiplayer peer sending bad messages no longer fills the log: each problem is logged once, then at most every five minutes with a count.
+- Changed: Lattice's warnings and errors now show as warnings and errors in the BepInEx log.
+- Changed: Lattice writes fewer lines to the log when it loads.
+- Changed: the log says once, at load, which Lattice version started and whether saving and multiplayer are on.
+- Changed: a cable, pipe or chute run drawn on a floor or wall (when the building tool says which) stays on it. It goes round something in its way when that adds no more than about 8 m (a little more if it saves corners), otherwise hops over it right there and comes back down; runs used to climb off the surface to save a corner and ride along a level up.
+- Changed: a cable, pipe or chute that turns at a point you set has a corner there instead of a 3-way joint, and a point you set in front of an existing line's open end (or on a line) is refused, because it would sit on a line; it used to join the line silently with a 3-way.
+- Changed: a line started at the end of an existing one can carry straight on along it; it used to climb a level and drop back, and was wrongly reported as running along the line.
+- Changed: when two routes are equally good, the level one is taken before one that goes up or down first, so runs no longer make vertical detours for no reason.
+- Changed: a run drawn on a surface to a raised port or pin rises straight up under it, or right beside it when something stands under it, instead of climbing early and riding along in the air.
 
 v0.22.21
 - Fixed: hovering a ghost that can't be built says why in plain words, not a code.
@@ -66,175 +77,6 @@ v0.22.19
 
 v0.22.18
 - Fixed: a mod with a type that does not load no longer stops Lattice from starting.
-
-v0.22.17
-- Fixed: a game save that failed still recorded the plans against the old save file.
-- Fixed: after a load that failed, the next new world could open that save's plans.
-- Fixed: a new world whose plans couldn't move at its first save tries again at the next save.
-
-v0.22.16
-- Fixed: a loaded world saved under a new name kept its plans under the old name, so they were missing when the new save loaded.
-
-v0.22.15
-- Fixed: two identical run steps in one batch each get their own ghosts, not the first step's twice.
-- Fixed: a run that leaves the end of a long cable, pipe or chute straight side-on now turns it into a corner, not a tee with an open stub (or a chute failure).
-
-v0.22.14
-- Fixed: shorter collector pauses on big boards: placing a large plan makes about a third less garbage, so the game stops the frame less often.
-
-v0.22.13
-- Fixed: route and run previews answer in a few frames right after a big plan is placed, instead of waiting behind the plan's checking.
-
-v0.22.12
-- Added: mods can alternate two icons over a ghost, such as the spray can in its paint colour beside a name tag, and style painted and named ghosts separately.
-
-v0.22.11
-- Added: mods can ask once for every ghost that can be built next across all plans, or across a selection, instead of asking plan by plan.
-
-v0.22.10
-- Added: mods can tile an icon over a ghost in a colour of their choice, such as the spray can in the colour it will be painted.
-
-v0.22.9
-- Added: mods can fill ghosts with their plan's colour, and draw moving dashed outlines ("marching ants") with an optional dark line beneath.
-
-v0.22.8
-- Added: mods can set a builder's mode (on, off, or build a batch) from the host or a client; the builder decides, and Lattice keeps and saves a builder's batch.
-- Fixed: a split long straight ghost now leaves as replaced by its singles, not removed.
-
-v0.22.7
-- Fixed: a cable, pipe or chute piece built turned another way, joining the same ends, now completes its ghost.
-
-v0.22.6
-- Fixed: chute runs follow their flow from start to end: a chute junction's output faces on along the run, and a branch joins as an input.
-
-v0.22.5
-- Fixed: a chute run or route can branch: it lays a chute junction where a T is needed.
-
-v0.22.4
-- Added: mods can read Lattice's patch number, so they can tell which small additions are there.
-
-v0.22.3
-- Fixed: a wall, window, floor or door planned on a face but turned to face along it now shows as off-snap, as the game never builds it that way.
-
-v0.22.2
-- Fixed: walls, windows, floors and doors planned on a face (a wall against a ceiling) no longer show as off-snap; one planned at a cell centre now does, as the game never builds it there.
-
-v0.22.1
-- Added: mods can ask how the game places each piece: in a cell, on a face, or mounted on a face.
-
-v0.22.0
-- Added: builder mods (docks, drones) can say where they work, how they are doing and what they can supply, and every player sees it.
-- Added: a plan can be assigned to several builders at once, each answering whether it takes it on; how much each built is counted and kept in the save.
-- Added: plans have a colour any mod can show.
-- Changed: mods hear about every claim a builder takes or lets go, not only its reports.
-
-v0.21.1
-- Fixed: after a plan is caught up or reopened, players already in the game see the same progress as the host.
-
-v0.21.0
-- Added: mods can ask which ways the game lets you turn each piece.
-- Changed: a ghost turned a way the game does not let you build that piece is now marked as failing; plans made before may show new failures.
-- Changed: drawn runs, routes and moved or turned ghosts keep to the turns the game allows.
-
-v0.20.0
-- Changed: a merge step names the kit stack the builder holds; a bill lists what a merge holds and gets back.
-- Changed: paint steps name the spray can, and name and setting steps the labeller; bills count the cans and the labeller.
-- Fixed: a builder carrying out a merge that costs no extra kit now has the kit in hand, so the merge no longer fails.
-- Fixed: Lattice reads the game's pieces before a world starts, a little each frame, so a big base can no longer get a wrong or failing piece lookup while it is being checked.
-
-v0.19.1
-- Fixed: a player who joins a game after work was built now sees each plan's progress as the host does.
-- Fixed: after a big plan, placing and drawing runs no longer stall: a small preview answers at once instead of waiting for the whole plan's checks.
-- Fixed: a cable, pipe or chute route now goes around a planned device (such as a stacker) instead of through it.
-
-v0.19.0
-- Added: builder mods can say why a ghost waits (needs items, out of reach, no power, blocked) in the same words as every other builder.
-- Added: mods can show any item's name in the player's language, and place a piece at a cell's exact point and turn.
-
-v0.18.0
-- Added: pieces the game snaps to frame centres, such as the gas and liquid rocket engines and umbilicals, are planned only where the game builds them; a ghost elsewhere is marked as failing.
-- Added: mods can ask which cells a piece fills, to rest a tank or device on a frame.
-
-v0.17.1
-- Fixed: a cable or pipe run drawn through a built device now shows the device's cell as blocked.
-
-v0.17.0
-- Added: logged reasons now show their details.
-- Fixed: a multiplayer client that missed one change from the host fell out of step for the rest of the session, so built pieces kept their ghosts. It now asks the host for the whole plan again and catches up.
-- Fixed: one mod's failing event handler no longer keeps the others, and multiplayer sync, from a change.
-- Fixed: on a client, modules that only run on the host now say so in the log instead of looking missing.
-
-v0.16.0
-- A preview of several commands sent together now shows the run reports of the runs and routes among them.
-
-v0.15.0
-- Mods can select a whole planned cable, pipe or chute network from one of its pieces, through junctions.
-
-v0.14.1
-- A run that leaves the end of a line turns the end piece into a corner instead of a tee with an open stub; chute runs no longer fail there.
-
-v0.14.0
-- Routes can keep off existing lines, joining them only at their ends.
-- A drawn run can be checked against the route rules and shows the first cell that breaks one.
-
-v0.13.1
-- Lattice enabled twice, Workshop and local, now runs once and says which copy.
-
-v0.13.0
-- Planned pieces can be swapped in place: a planned cable run becomes heavy cable and keeps its labels, colours and groups.
-- Swapping a built piece that already has a planned swap now changes that planned swap instead of replacing it.
-
-v0.12.1
-- A route that cannot be found now says where its search stopped and what kept it out.
-
-v0.12.0
-- Runs and routes can end on a built device's port.
-- Routes can be pinned through chosen cells.
-- One highlight can light a whole network, ghosts and built pieces together.
-
-v0.11.0
-- Seeing ghosts through walls is stronger at full strength, and a look can set how strongly the hidden part shows.
-
-v0.10.5
-- Devices planned on a planned wall or frame now wait for it instead of being refused.
-
-v0.10.4
-- Ghosts can now show their ports, open ends, flow arrows and what they wait for.
-- Hiding ghosts beyond the cut-away plane now works in game.
-
-v0.10.3
-- Selecting part of a large base is now fast: a box looks only at the structures it covers.
-
-v0.10.2
-- Mods that limit who may see a plan now also hide it from the finished-plans list.
-- For mod authors: test stubs that keep compiling when Lattice adds to its interfaces.
-
-v0.10.1
-- Players on a client see who works on which ghost: executors' claims and status, with their looks and events, reach every client.
-
-v0.10.0
-- Templates can be saved and shared as text, and placed into an existing plan.
-- Mods that limit who may change a plan can now see which plan a request is for.
-
-v0.9.0
-- Routes can go up or across first, keep to frames and walls, carry branches with tees, and lay single pieces or match the grade.
-- Planners can split a long straight into single pieces, and lay walls, windows and floors in their own plane.
-
-v0.8.1
-- A refused move, turn or mirror names exactly the ghosts in the way, so planners can retry without them.
-
-v0.8.0
-- Mods can read every placed piece's ports (ghosts included), so tools can plan pipe and cable runs between ghosts without building anything.
-- Runs and routes can end at a ghost's port.
-- Several runs placed together now join where they meet instead of replacing each other.
-
-v0.7.1
-- Validation stops asking the game about ghosts that are already gone, so a finished plan settles faster on a large base.
-
-v0.7.0
-- Windows are their own family, under walls: a see-through face that seals air once built. Style rules for walls still cover windows; mods can now style windows alone. Floor gratings stay walls.
-- Style rules can match face pieces by how they lie: flat (floors, ceilings) or upright.
-- The mod author guides are on GitHub (link above).
 </ChangeLog>
   <Visibility>Public</Visibility>
   <WorkshopHandle>3826716939</WorkshopHandle>
