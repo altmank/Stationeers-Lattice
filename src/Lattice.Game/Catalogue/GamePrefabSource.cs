@@ -143,8 +143,15 @@ internal sealed class GamePrefabSource : IPrefabSource
             Snap = Option.Some(SnapOf(structure)),
             Turning = TurningOf(structure),
             Frame = FrameOf(structure),
+            Support = Option.Some(SupportOf(structure)),
         });
     }
+
+    // The three facts support rules read, from the prefab's own fields (decompile Assets.Scripts.Objects/Structure.cs
+    // AllowMounting :92 and StructureCollisionType :89, blocking as GridController.IsBlockedGrid tests it; SmallGrid.cs
+    // RequiresFrame :51). Host roles are not read from the game.
+    private static SupportFacts SupportOf(Structure structure) =>
+        new(structure.AllowMounting, structure.StructureCollisionType == CollisionType.BlockGrid, structure is SmallGrid { RequiresFrame: true }, ValueSet<HostRole>.Empty);
 
     // How the game snaps the prefab's position (decompile Assets.Scripts.Objects/Structure.cs GetWorldGrid, the fields
     // GridSize, GridOffset, _useAxisIndependentGridSnapping, _gridSize3d, _gridOffset3d): the axis-independent size and

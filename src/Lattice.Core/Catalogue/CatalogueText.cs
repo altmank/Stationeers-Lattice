@@ -172,6 +172,49 @@ internal static class CatalogueText
         _ => "?",
     };
 
+    /// <summary>The holds word of a piece line: the true facts of <c>mount,block,needs-frame</c> in that order, or <c>none</c>.</summary>
+    public static string Holds(SupportFacts facts)
+    {
+        var words = new System.Collections.Generic.List<string>(3);
+        if (facts.AllowsMounting)
+            words.Add("mount");
+        if (facts.BlocksGrid)
+            words.Add("block");
+        if (facts.RequiresFrame)
+            words.Add("needs-frame");
+        return words.Count == 0 ? "none" : string.Join(",", words);
+    }
+
+    /// <summary>
+    /// Reads a holds word; null for an empty text or item, a repeated or unknown word, or <c>none</c> mixed with words.
+    /// The words are lower case. Host roles are empty.
+    /// </summary>
+    public static SupportFacts? ParseHolds(string text)
+    {
+        if (text == "none")
+            return SupportFacts.Nothing;
+        bool mount = false, block = false, needsFrame = false;
+        foreach (var word in text.Split(','))
+        {
+            switch (word)
+            {
+                case "mount" when !mount:
+                    mount = true;
+                    break;
+                case "block" when !block:
+                    block = true;
+                    break;
+                case "needs-frame" when !needsFrame:
+                    needsFrame = true;
+                    break;
+                default:
+                    return null;
+            }
+        }
+
+        return new SupportFacts(mount, block, needsFrame, ValueSet<HostRole>.Empty);
+    }
+
     public static OpeningKind? ParseOpening(string text) => text switch
     {
         "door" => OpeningKind.Door,

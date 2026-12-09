@@ -56,6 +56,68 @@ public sealed class PieceMapperTests
     public void A_tie_between_two_sides_that_are_not_support_names_none() =>
         Assert.Equal("none", ControlSide(Piece("StructureTieThing"), Right, Left));
 
+    // A piece fact the mapper cannot fill from the prefab. Each name is a PieceFacts member with the reason it has no source here.
+    private static readonly Dictionary<string, string> NotFilledFromThePrefab = new()
+    {
+        ["AllowedTurns"] = "set by Turning's initializer, so it follows the Turning member",
+    };
+
+    private static PrefabData EveryMemberSet(PrefabData prefab) => prefab with
+    {
+        Look = Option.Some(new PrefabLook(Option.Some(new PieceBox(new Vector(0, 0, 0), new Vector(1, 1, 1))), 2, 1, 0, Option<bool>.None)),
+        Controls = ValueList.From(new[] { Front }),
+        Snap = Option.Some(new PieceSnap(new AxisSnap(2f, 0f), new AxisSnap(0.5f, 0.25f), new AxisSnap(2f, 0f))),
+        Turning = new TurnLimits(PlacedBy.Grid, RotationAxes.Y, StartFaces.Wall, true),
+        Frame = FrameNeed.None,
+        Support = Option.Some(new SupportFacts(true, true, true, ValueSet<HostRole>.Empty)),
+    };
+
+    private static TypeData[] EveryTypeSet() => new[]
+    {
+        Type("Assets.Scripts.Objects.Structures.Door"),
+        Type("Assets.Scripts.Objects.Pipes.IPoweredVent"),
+        Type("Assets.Scripts.Objects.Pipes.PassiveVent"),
+        Type("Assets.Scripts.Util.IGridMergeable"),
+        new TypeData("Assets.Scripts.Objects.Pipes.Device", false) { DeclaresGeneratedPower = true },
+        Type("Assets.Scripts.Objects.Structure", declares: true),
+    };
+
+    [Fact]
+    public void Every_piece_fact_the_mapper_can_fill_is_filled_from_the_prefab()
+    {
+        var tool = Option.Some(PrefabHash.Item("ItemWrench"));
+        var kits = ValueList.Of(new KitPlace(SomeKit, First));
+        PieceFacts MapWith(PrefabData prefab, bool full) =>
+            Ok(PieceMapper.Map(full ? EveryMemberSet(prefab) : prefab, kits, full ? tool : Option<ItemKey>.None));
+
+        // A small piece fills the slot, footprint and collision; a large one the face placement: each set once.
+        var small = Piece("ModSmall", run: RunKind.Pipe, types: EveryTypeSet()) with
+        {
+            PipeContent = Option.Some(PipeContent.Gas),
+            SmallSlot = Option.Some(Slot.Device),
+            Collision = 2,
+        };
+        var large = Piece("ModLarge", grid: 2.0, types: EveryTypeSet()) with
+        {
+            Placement = 1,
+            BlockingPoints = ValueList.From(new[] { new Vector(0.0, 0.0, 0.5) }),
+        };
+        var pairs = new[] { (Map: MapWith(small, true), Plain: MapWith(Piece("ModSmall"), false)), (Map: MapWith(large, true), Plain: MapWith(Piece("ModLarge", grid: 2.0), false)) };
+
+        // The positional members are constructor arguments the compiler makes the mapper pass; the rest are set by name.
+        var positional = typeof(PieceFacts).GetConstructors().Single().GetParameters().Select(static p => p.Name).ToHashSet();
+        var members = typeof(PieceFacts).GetProperties().Where(p => !positional.Contains(p.Name)).Where(static p =>
+            p.SetMethod is { } set && set.ReturnParameter.GetRequiredCustomModifiers().Any(static m => m.FullName == "System.Runtime.CompilerServices.IsExternalInit"));
+        var unfilled = members
+            .Where(m => !NotFilledFromThePrefab.ContainsKey(m.Name))
+            .Where(m => pairs.All(pair => Equals(m.GetValue(pair.Map), m.GetValue(pair.Plain))))
+            .Select(static m => m.Name)
+            .ToList();
+
+        Assert.Empty(unfilled);
+        Assert.All(NotFilledFromThePrefab.Keys, name => Assert.Contains(members, m => m.Name == name));
+    }
+
     [Fact]
     public void Key_and_kits_are_the_ones_given()
     {

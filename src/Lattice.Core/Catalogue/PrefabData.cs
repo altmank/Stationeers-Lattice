@@ -172,6 +172,12 @@ internal sealed record PrefabData(
     /// (<c>GridBounds</c>) when it asks one; its own cell for every other piece and when the source did not read it.
     /// </summary>
     public FrameNeed Frame { get; init; } = FrameNeed.OwnCell;
+
+    /// <summary>
+    /// What support rules read of the prefab: <c>Structure.AllowMounting</c>, <c>Structure.StructureCollisionType</c>
+    /// (blocking is <c>BlockGrid</c>) and <c>SmallGrid.RequiresFrame</c>. None when the source did not read them.
+    /// </summary>
+    public Option<SupportFacts> Support { get; init; }
 }
 
 /// <summary>
